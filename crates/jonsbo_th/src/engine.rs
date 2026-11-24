@@ -6,6 +6,7 @@
 use crate::device::Display;
 use crate::sensor::{SensorError, TemperatureProvider};
 use jonsbo_th_core::config::Config;
+use jonsbo_th_core::ipc::DeviceSummary;
 use jonsbo_th_core::protocol::{self, DeviceProfile, REPORT_LEN};
 use jonsbo_th_core::smoothing::Smoother;
 use std::sync::{Arc, Mutex};
@@ -17,9 +18,10 @@ const STALE_FACTOR: u32 = 3;
 
 pub type SensorFactory =
     Box<dyn FnMut() -> Result<Box<dyn TemperatureProvider>, SensorError> + Send>;
-/// Returns the display and its profile. Called only while disconnected.
-pub type DisplayFactory =
-    Box<dyn FnMut() -> Result<(Box<dyn Display>, &'static DeviceProfile), String> + Send>;
+/// Returns the display, its profile and identity. Called only while disconnected.
+pub type DisplayFactory = Box<
+    dyn FnMut() -> Result<(Box<dyn Display>, &'static DeviceProfile, DeviceSummary), String> + Send,
+>;
 
 /// Commands from other threads.
 #[derive(Debug, Clone)]
@@ -37,7 +39,7 @@ pub enum Command {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EngineStatus {
     pub connected: bool,
-    pub device_name: Option<&'static str>,
+    pub device: Option<DeviceSummary>,
     pub temp_c: Option<f32>,
     pub sensor_name: Option<&'static str>,
     pub sensor_ok: bool,
@@ -186,11 +188,11 @@ impl Engine {
             return;
         }
         match (self.display_factory)() {
-            Ok((d, p)) => {
+            Ok((d, p, summary)) => {
                 log::info!("display connected: {}", p.name);
                 let mut s = self.status.lock().unwrap_or_else(|x| x.into_inner());
                 s.connected = true;
-                s.device_name = Some(p.name);
+                s.device = Some(summary);
                 drop(s);
                 self.display = Some((d, p));
                 self.next_tx = now;
@@ -285,6 +287,17 @@ impl Engine {
         s.connected = false;
         s.sensor_ok = false;
         s.temp_c = None;
+    }
+}
+
+/// Identity used by dry-run mode and tests.
+pub fn mock_summary() -> DeviceSummary {
+    DeviceSummary {
+        name: protocol::PROFILES[0].name.into(),
+        vid: protocol::VID,
+        pid: protocol::PROFILES[0].pid,
+        product: None,
+        path: "mock".into(),
     }
 }
 
@@ -384,6 +397,7 @@ mod tests {
                 Ok((
                     Box::new(ProbeDisplay(p2.clone())) as Box<dyn Display>,
                     &protocol::PROFILES[0],
+                    mock_summary(),
                 ))
             }),
             status.clone(),
@@ -551,7 +565,13 @@ mod tests {
                 Ok(Box::new(crate::sensor::MockProvider::fixed(50.0))
                     as Box<dyn TemperatureProvider>)
             }),
-            Box::new(|| Ok((Box::new(Null) as Box<dyn Display>, &protocol::PROFILES[0]))),
+            Box::new(|| {
+                Ok((
+                    Box::new(Null) as Box<dyn Display>,
+                    &protocol::PROFILES[0],
+                    mock_summary(),
+                ))
+            }),
             status,
             t0,
         );

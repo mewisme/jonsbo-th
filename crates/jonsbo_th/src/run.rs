@@ -94,6 +94,7 @@ pub fn display_factory(dry_run: bool) -> DisplayFactory {
             Ok((
                 Box::new(PrintDisplay(None)) as Box<dyn Display>,
                 &jonsbo_th_core::protocol::PROFILES[0],
+                engine::mock_summary(),
             ))
         });
     }
@@ -111,7 +112,11 @@ pub fn display_factory(dry_run: bool) -> DisplayFactory {
             .next()
             .ok_or("no supported device present")?;
         let disp = device::open(api, &info).map_err(|e| e.to_string())?;
-        Ok((Box::new(disp) as Box<dyn Display>, info.profile))
+        Ok((
+            Box::new(disp) as Box<dyn Display>,
+            info.profile,
+            info.summary(),
+        ))
     })
 }
 

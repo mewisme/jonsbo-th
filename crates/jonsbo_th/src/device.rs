@@ -31,18 +31,26 @@ pub trait Display: Send {
     fn write(&mut self, report: &[u8; REPORT_LEN]) -> Result<(), DeviceError>;
 }
 
-/// A matched HID interface. Identity fields are reported over IPC (next phase).
-#[allow(dead_code)]
+/// A matched HID interface.
 #[derive(Debug, Clone)]
 pub struct DeviceInfo {
     pub path: String,
     pub vid: u16,
     pub pid: u16,
-    pub usage_page: u16,
-    pub usage: u16,
     pub product: Option<String>,
-    pub serial: Option<String>,
     pub profile: &'static DeviceProfile,
+}
+
+impl DeviceInfo {
+    pub fn summary(&self) -> jonsbo_th_core::ipc::DeviceSummary {
+        jonsbo_th_core::ipc::DeviceSummary {
+            name: self.profile.name.into(),
+            vid: self.vid,
+            pid: self.pid,
+            product: self.product.clone(),
+            path: self.path.clone(),
+        }
+    }
 }
 
 /// Every HID interface with the Jonsbo VID, matched or not (for `probe`).
@@ -88,10 +96,7 @@ pub fn discover(api: &HidApi) -> Vec<DeviceInfo> {
                 path: c.path.to_string_lossy().into_owned(),
                 vid: c.vid,
                 pid: c.pid,
-                usage_page: c.usage_page,
-                usage: c.usage,
                 product: c.product,
-                serial: c.serial,
                 profile: c.profile?,
             })
         })
