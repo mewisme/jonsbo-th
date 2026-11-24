@@ -1,0 +1,9 @@
+[package]
+name = "jonsbo_th_config"
+description = "Optional configuration GUI for Jonsbo TH"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/jonsbo_th_core", "crates/jonsbo_th", "crates/jonsbo_th_config"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

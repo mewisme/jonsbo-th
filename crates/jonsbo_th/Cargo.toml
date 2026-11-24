@@ -1,0 +1,9 @@
+[package]
+name = "jonsbo_th"
+description = "Jonsbo TH Windows service: CPU package temperature to Jonsbo TH display"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
