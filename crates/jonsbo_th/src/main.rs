@@ -1,5 +1,6 @@
 //! Jonsbo TH service and CLI.
 
+mod bench;
 mod ctl;
 mod device;
 mod engine;
@@ -21,6 +22,7 @@ usage: jonsbo_th <verb>
   install | uninstall | start | stop | restart   manage the Windows service (elevated)
   status    show service state
   autostart on|off   set automatic start (elevated)
+  bench [--write]   measure sensor read (and HID write) latency; --write needs YES
   probe     list matching HID devices (read-only, never writes)
   probe --write-test
             send test values to a validated device after typing YES
@@ -159,6 +161,7 @@ fn main() {
         Some("restart") => ctl::restart(),
         Some("status") => ctl::status(),
         Some("autostart") => ctl::autostart(std::env::args().nth(2).as_deref()),
+        Some("bench") => bench::bench(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("run") => run::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         _ => {
             print!("{USAGE}");
