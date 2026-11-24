@@ -1,6 +1,7 @@
 //! Jonsbo TH service and CLI.
 
 mod device;
+mod sensor;
 
 use hidapi::HidApi;
 use jonsbo_th_core::protocol::validate_descriptor;
@@ -50,7 +51,26 @@ fn probe() -> i32 {
             },
         }
     }
+    probe_sensor();
     0
+}
+
+#[cfg(windows)]
+fn probe_sensor() {
+    use sensor::TemperatureProvider;
+    match sensor::PawnIoIntelPackage::open() {
+        Err(e) => println!("sensor: {e}"),
+        Ok(mut s) => {
+            println!("sensor: {} TjMax {} C", s.name(), s.tjmax());
+            for _ in 0..3 {
+                match s.read_celsius() {
+                    Ok(t) => println!("  package temperature {t} C"),
+                    Err(e) => println!("  read failed: {e}"),
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+        }
+    }
 }
 
 fn hex(b: &[u8]) -> String {
