@@ -427,7 +427,10 @@ mod tests {
 
     #[test]
     fn frames_at_transmit_cadence() {
-        let mut r = rig(Config::default());
+        let mut r = rig(Config {
+            transmit_ms: 500,
+            ..Config::default()
+        });
         run(&mut r, 0, 3000);
         let n = r.probe.frames.lock().unwrap().len();
         assert!((5..=7).contains(&n), "got {n} frames in 3 s at 500 ms");
@@ -459,6 +462,7 @@ mod tests {
         // Sensor read keeps failing silently only via error; emulate a stalled sampler by a huge sample_ms.
         let mut r = rig(Config {
             sample_ms: 500,
+            transmit_ms: 500,
             ..Config::default()
         });
         r.e.tick(r.t0);

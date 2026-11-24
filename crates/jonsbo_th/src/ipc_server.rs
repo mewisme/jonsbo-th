@@ -401,7 +401,7 @@ mod tests {
         );
         assert!(keep);
         let good = Config {
-            transmit_ms: 800,
+            transmit_ms: 250,
             ..Config::default()
         };
         assert_eq!(

@@ -59,7 +59,7 @@ fn status_and_config_over_the_pipe() {
     assert_eq!(cfg, Config::default());
 
     let new = Config {
-        transmit_ms: 700,
+        transmit_ms: 250,
         ..cfg.clone()
     };
     assert_eq!(

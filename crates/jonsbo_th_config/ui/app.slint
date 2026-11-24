@@ -44,7 +44,7 @@ export component AppWindow inherits Window {
     in property <string> version-text;
     in property <string> apply-error;
     in-out property <int> sample-ms: 1000;
-    in-out property <int> transmit-ms: 500;
+    in-out property <int> transmit-ms: 200;
     in-out property <int> smoothing-index: 0;
     in-out property <int> theme-index: 0;
     in-out property <bool> autostart: false;
@@ -158,8 +158,8 @@ export component AppWindow inherits Window {
                         }
                         SpinBox {
                             minimum: 200;
-                            maximum: 1000;
-                            step-size: 100;
+                            maximum: 250;
+                            step-size: 50;
                             value <=> root.transmit-ms;
                             enabled: root.state == "ok";
                             accessible-label: "Display update interval in milliseconds";

@@ -35,7 +35,7 @@ target\release\jonsbo_th_config.exe     # optional GUI
 ```toml
 version = 1
 sample_ms = 1000     # 500..=5000
-transmit_ms = 500    # 200..=1000
+transmit_ms = 200    # 200..=250 (500 and 300 flicker on the TH-360)
 smoothing = "off"    # off | light | medium
 theme = "system"     # system | light | dark
 ```

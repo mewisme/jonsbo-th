@@ -30,7 +30,7 @@ impl Default for Config {
         Self {
             version: CONFIG_VERSION,
             sample_ms: 1000,
-            transmit_ms: 500,
+            transmit_ms: 200,
             smoothing: Smoothing::Off,
             theme: Theme::System,
         }
@@ -69,9 +69,9 @@ impl Config {
                 self.sample_ms
             )));
         }
-        if !(200..=1000).contains(&self.transmit_ms) {
+        if !(200..=250).contains(&self.transmit_ms) {
             return Err(ConfigError::Invalid(format!(
-                "transmit_ms {} outside 200..=1000",
+                "transmit_ms {} outside 200..=250",
                 self.transmit_ms
             )));
         }
@@ -136,7 +136,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("config.toml");
         let c2 = Config {
-            transmit_ms: 800,
+            transmit_ms: 250,
             smoothing: Smoothing::Light,
             theme: Theme::Dark,
             ..c
@@ -161,7 +161,7 @@ mod tests {
             (499, 500, "sample_ms"),
             (5001, 500, "sample_ms"),
             (1000, 199, "transmit_ms"),
-            (1000, 1001, "transmit_ms"),
+            (1000, 251, "transmit_ms"),
         ] {
             let c = Config {
                 sample_ms: s,
