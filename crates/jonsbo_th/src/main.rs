@@ -1,11 +1,72 @@
 //! Jonsbo TH service and CLI.
 
+mod device;
+
+use hidapi::HidApi;
+use jonsbo_th_core::protocol::validate_descriptor;
+
 const USAGE: &str = "jonsbo_th - Jonsbo TH CPU temperature service
 
 usage: jonsbo_th <verb>
-  probe     list matching HID devices and read the sensor (read-only)
+  probe     list matching HID devices (read-only, never writes)
 ";
 
+fn probe() -> i32 {
+    let api = match HidApi::new() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("error: cannot initialise HID: {e}");
+            return 1;
+        }
+    };
+    let list = device::candidates(&api);
+    if list.is_empty() {
+        println!("no HID interfaces with VID 0x5131 found");
+    }
+    for c in &list {
+        println!("interface {}", c.path.to_string_lossy());
+        println!("  vid:pid      {:04x}:{:04x}", c.vid, c.pid);
+        println!(
+            "  usage        page 0x{:04X} usage 0x{:02X}",
+            c.usage_page, c.usage
+        );
+        println!("  product      {:?}", c.product);
+        println!("  serial       {:?}", c.serial);
+        match c.profile {
+            Some(p) => println!("  profile      {} (supported)", p.name),
+            None => {
+                println!("  profile      none (unsupported; will never be written)");
+                continue;
+            }
+        }
+        match api.open_path(&c.path) {
+            Err(e) => println!("  descriptor   cannot open: {e}"),
+            Ok(dev) => match device::read_descriptor(&dev) {
+                Err(e) => println!("  descriptor   {e}"),
+                Ok(d) => match validate_descriptor(&d) {
+                    Ok(()) => println!("  descriptor   OK ({} bytes): {}", d.len(), hex(&d)),
+                    Err(e) => println!("  descriptor   REJECTED: {e} ({})", hex(&d)),
+                },
+            },
+        }
+    }
+    0
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter()
+        .map(|x| format!("{x:02X}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn main() {
-    print!("{USAGE}");
+    let code = match std::env::args().nth(1).as_deref() {
+        Some("probe") => probe(),
+        _ => {
+            print!("{USAGE}");
+            0
+        }
+    };
+    std::process::exit(code);
 }

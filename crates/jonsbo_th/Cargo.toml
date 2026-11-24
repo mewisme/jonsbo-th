@@ -7,3 +7,5 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+jonsbo_th_core = { version = "0.1.0", path = "../jonsbo_th_core" }
