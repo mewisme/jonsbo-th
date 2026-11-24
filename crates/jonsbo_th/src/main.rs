@@ -1,6 +1,9 @@
 //! Jonsbo TH service and CLI.
 
 mod device;
+mod engine;
+mod log;
+mod run;
 mod sensor;
 
 use hidapi::HidApi;
@@ -9,6 +12,8 @@ use jonsbo_th_core::protocol::validate_descriptor;
 const USAGE: &str = "jonsbo_th - Jonsbo TH CPU temperature service
 
 usage: jonsbo_th <verb>
+  run [--mock-temp C] [--dry-run]
+            run in the foreground (Ctrl+C stops); --dry-run prints frames
   probe     list matching HID devices (read-only, never writes)
 ";
 
@@ -83,6 +88,7 @@ fn hex(b: &[u8]) -> String {
 fn main() {
     let code = match std::env::args().nth(1).as_deref() {
         Some("probe") => probe(),
+        Some("run") => run::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         _ => {
             print!("{USAGE}");
             0

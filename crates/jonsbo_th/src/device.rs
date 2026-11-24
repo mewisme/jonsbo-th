@@ -1,6 +1,4 @@
 //! HID discovery and output. Discovery and `open` never write to the device.
-// Items are wired up by the sensor/engine/write-test commits that follow.
-#![allow(dead_code)]
 
 use hidapi::{HidApi, HidDevice};
 use jonsbo_th_core::protocol::{
@@ -33,7 +31,8 @@ pub trait Display: Send {
     fn write(&mut self, report: &[u8; REPORT_LEN]) -> Result<(), DeviceError>;
 }
 
-/// A matched HID interface.
+/// A matched HID interface. Identity fields are reported over IPC (next phase).
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct DeviceInfo {
     pub path: String,
@@ -134,18 +133,5 @@ impl Display for HidDisplay {
         } else {
             Err(DeviceError::ShortWrite(n))
         }
-    }
-}
-
-/// Records frames instead of writing them.
-#[derive(Default)]
-pub struct MockDisplay {
-    pub frames: Vec<[u8; REPORT_LEN]>,
-}
-
-impl Display for MockDisplay {
-    fn write(&mut self, report: &[u8; REPORT_LEN]) -> Result<(), DeviceError> {
-        self.frames.push(*report);
-        Ok(())
     }
 }

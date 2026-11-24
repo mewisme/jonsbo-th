@@ -1,8 +1,5 @@
 //! Temperature providers. A provider returns a real reading or an error; never a fabricated value.
 
-// MockProvider is wired up by the engine and `run --mock-temp` commits that follow.
-#![allow(dead_code, unused_imports)]
-
 mod mock;
 #[cfg(windows)]
 mod pawnio;

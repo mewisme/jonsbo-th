@@ -16,6 +16,7 @@ impl MockProvider {
         }
     }
 
+    #[cfg(test)]
     /// Returns `script` in order, then `steady` forever.
     pub fn scripted(
         script: Vec<Result<f32, SensorError>>,
