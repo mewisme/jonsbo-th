@@ -8,6 +8,9 @@ Status: early development; hardware behavior is not yet validated. See `docs/`.
 - Intel CPUs only; needs the [PawnIO](https://pawnio.eu) driver (`winget install namazso.PawnIO`).
 - TH-240 is expected to work (same USB IDs as TH-360) but is unverified.
 
+## Documentation
+[Install](docs/install.md), [troubleshooting](docs/troubleshooting.md), [security](docs/security.md), [development](docs/development.md), [protocol](docs/protocol.md), [architecture](docs/architecture.md), [performance](docs/performance.md), [hardware validation](docs/hardware-validation.md).
+
 ## License
 
 Project code and documentation are licensed under either the [MIT License](LICENSE-MIT)

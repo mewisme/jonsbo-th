@@ -1,0 +1,13 @@
+# Development
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --workspace --release
+```
+- `cargo test` includes an end-to-end pipe test that spawns `jonsbo_th run --mock-temp 55 --dry-run` with `JONSBO_TH_DATA` pointing to a temp dir. It needs no hardware, but fails if a real service instance already holds the pipe.
+- Hardware-free run: `jonsbo_th run --mock-temp 55 --dry-run` then start `jonsbo_th_config.exe` to see the GUI against the mock service.
+- Layout: `crates/jonsbo_th_core` (protocol, config, IPC types/client, smoothing), `crates/jonsbo_th` (service, CLI, engine, sensor, device), `crates/jonsbo_th_config` (Slint GUI). The service crate must never depend on Slint (`cargo tree -p jonsbo_th | findstr /i slint` prints nothing).
+- Adding a CPU vendor: implement `TemperatureProvider` in `sensor/`; nothing else changes. (AMD would use PawnIO's AMDFamily17 module.)
+- Installer: `ISCC /DAppVersion=x.y.z installer\jonsbo_th.iss` (Inno Setup 6). Releases are built by `.github/workflows/release.yml` on `v*` tags.
