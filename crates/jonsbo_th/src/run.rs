@@ -1,14 +1,12 @@
 //! `run` verb: the engine in the foreground, stopped by Ctrl+C.
 
 use crate::device::{self, DeviceError, Display};
-use crate::engine::{self, Command, DisplayFactory, Engine, EngineStatus, SensorFactory};
+use crate::engine::{self, Command, DisplayFactory, SensorFactory};
 use crate::{log as logger, sensor};
 use hidapi::HidApi;
-use jonsbo_th_core::config::Config;
 use jonsbo_th_core::protocol::REPORT_LEN;
+use std::sync::OnceLock;
 use std::sync::mpsc::{SyncSender, sync_channel};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
 use windows::Win32::System::Threading::CreateMutexW;
@@ -128,30 +126,24 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
+    crate::service::ensure_data_dir();
     logger::init(true);
     if !acquire_instance_mutex() {
         eprintln!("error: another jonsbo_th instance is running");
         return 1;
     }
-    let cfg = Config::load(&logger::data_dir().join("config.toml")).unwrap_or_else(|e| {
-        log::warn!("{e}; using defaults");
-        Config::default()
-    });
     let (tx, rx) = sync_channel(16);
-    let _ = STOP.set(tx);
+    let _ = STOP.set(tx.clone());
     // SAFETY: handler is a valid `extern "system"` fn that only does a non-blocking send.
     unsafe {
         let _ = SetConsoleCtrlHandler(Some(on_ctrl), true);
     }
-    let status = Arc::new(Mutex::new(EngineStatus::default()));
-    let mut engine = Engine::new(
-        cfg,
+    crate::service::run_headless(
         sensor_factory(opts.mock_temp),
         display_factory(opts.dry_run),
-        status,
-        Instant::now(),
+        tx,
+        &rx,
     );
-    engine::run_loop(&mut engine, &rx);
     0
 }
 

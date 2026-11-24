@@ -21,8 +21,11 @@ struct Logger {
     level: LevelFilter,
 }
 
-/// `%ProgramData%\JonsboTH`.
+/// `%ProgramData%\JonsboTH`, or `JONSBO_TH_DATA` when set (development and tests).
 pub fn data_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("JONSBO_TH_DATA") {
+        return PathBuf::from(d);
+    }
     PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| r"C:\ProgramData".into()))
         .join("JonsboTH")
 }

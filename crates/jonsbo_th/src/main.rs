@@ -1,10 +1,13 @@
 //! Jonsbo TH service and CLI.
 
+mod ctl;
 mod device;
 mod engine;
+mod ipc_server;
 mod log;
 mod run;
 mod sensor;
+mod service;
 mod writetest;
 
 use hidapi::HidApi;
@@ -15,6 +18,9 @@ const USAGE: &str = "jonsbo_th - Jonsbo TH CPU temperature service
 usage: jonsbo_th <verb>
   run [--mock-temp C] [--dry-run]
             run in the foreground (Ctrl+C stops); --dry-run prints frames
+  install | uninstall | start | stop | restart   manage the Windows service (elevated)
+  status    show service state
+  autostart on|off   set automatic start (elevated)
   probe     list matching HID devices (read-only, never writes)
   probe --write-test
             send test values to a validated device after typing YES
@@ -145,6 +151,14 @@ fn main() {
     let code = match std::env::args().nth(1).as_deref() {
         Some("probe") if std::env::args().nth(2).as_deref() == Some("--write-test") => write_test(),
         Some("probe") => probe(),
+        Some("service") => service::dispatch(),
+        Some("install") => ctl::install(),
+        Some("uninstall") => ctl::uninstall(),
+        Some("start") => ctl::start(),
+        Some("stop") => ctl::stop(),
+        Some("restart") => ctl::restart(),
+        Some("status") => ctl::status(),
+        Some("autostart") => ctl::autostart(std::env::args().nth(2).as_deref()),
         Some("run") => run::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         _ => {
             print!("{USAGE}");

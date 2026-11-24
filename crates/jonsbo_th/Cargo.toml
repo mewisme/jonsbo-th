@@ -10,7 +10,8 @@ rust-version.workspace = true
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
 jonsbo_th_core = { version = "0.1.0", path = "../jonsbo_th_core" }
 log = "0.4.35"
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_Security", "Win32_System_Console", "Win32_System_Threading"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_Security", "Win32_System_Console", "Win32_System_Threading", "Win32_System_Pipes", "Win32_Security_Authorization", "Win32_System_Services", "Win32_UI_Shell"] }
+windows-service = "0.8.1"
 
 [dev-dependencies]
 sha2 = "0.11.0"
