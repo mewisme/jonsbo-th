@@ -5,6 +5,7 @@ mod engine;
 mod log;
 mod run;
 mod sensor;
+mod writetest;
 
 use hidapi::HidApi;
 use jonsbo_th_core::protocol::validate_descriptor;
@@ -15,7 +16,62 @@ usage: jonsbo_th <verb>
   run [--mock-temp C] [--dry-run]
             run in the foreground (Ctrl+C stops); --dry-run prints frames
   probe     list matching HID devices (read-only, never writes)
+  probe --write-test
+            send test values to a validated device after typing YES
 ";
+
+fn write_test() -> i32 {
+    let api = match HidApi::new() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("error: cannot initialise HID: {e}");
+            return 1;
+        }
+    };
+    let found = device::discover(&api);
+    let [info] = found.as_slice() else {
+        eprintln!(
+            "error: expected exactly one supported device, found {}; run 'probe' first",
+            found.len()
+        );
+        return 1;
+    };
+    println!(
+        "Device: {} ({:04x}:{:04x}) {}",
+        info.profile.name, info.vid, info.pid, info.path
+    );
+    println!("This writes 42, 0, 99, 100 (saturates to 99) for 3 s each at 500 ms cadence.");
+    println!("Close the official Jonsbo app first. Type YES to continue:");
+    let mut line = String::new();
+    if std::io::stdin().read_line(&mut line).is_err() || !writetest::confirmed(&line) {
+        eprintln!("aborted: confirmation not given");
+        return 1;
+    }
+    let mut disp = match device::open(&api, info) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return 1;
+        }
+    };
+    let r = writetest::run(
+        &mut disp,
+        info.profile,
+        std::time::Duration::from_secs(3),
+        std::time::Duration::from_millis(500),
+        &mut std::thread::sleep,
+    );
+    match r {
+        Ok(n) => println!(
+            "sent {n} frames. Writes have now stopped; observe the display for 10 s and 60 s and note whether it blanks, freezes or resets."
+        ),
+        Err(e) => {
+            eprintln!("error: {e}");
+            return 1;
+        }
+    }
+    0
+}
 
 fn probe() -> i32 {
     let api = match HidApi::new() {
@@ -87,6 +143,7 @@ fn hex(b: &[u8]) -> String {
 
 fn main() {
     let code = match std::env::args().nth(1).as_deref() {
+        Some("probe") if std::env::args().nth(2).as_deref() == Some("--write-test") => write_test(),
         Some("probe") => probe(),
         Some("run") => run::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         _ => {
