@@ -1,0 +1,36 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --workspace --release
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          New-Item -ItemType Directory -Force dist/portable | Out-Null
+          Copy-Item target/release/jonsbo_th.exe, target/release/jonsbo_th_config.exe, README.md, LICENSE, LICENSE-MIT, LICENSE-APACHE dist/portable
+          Compress-Archive -Path dist/portable/* -DestinationPath "dist/jonsbo_th-$v-portable.zip"
+      - name: Installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer/jonsbo_th.iss
+      - name: Checksums
+        shell: pwsh
+        run: Get-ChildItem dist/*.zip, dist/*.exe | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content dist/SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/*-setup.exe
+            dist/SHA256SUMS.txt
