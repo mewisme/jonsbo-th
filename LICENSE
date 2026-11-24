@@ -1,0 +1,14 @@
+Jonsbo TH
+Copyright (c) 2025-2026 Mew and Jonsbo TH contributors
+
+Except for third-party components, the source code and documentation in this
+project are licensed under either of the following, at your option:
+
+  - MIT License (see LICENSE-MIT)
+  - Apache License, Version 2.0 (see LICENSE-APACHE)
+
+SPDX-License-Identifier: MIT OR Apache-2.0
+
+Third-party components retain their own licenses. In particular,
+assets/pawnio/IntelMSR.bin is covered by the LGPL-2.1 license supplied in
+assets/pawnio/LICENSE. See docs/licenses.md for third-party licensing details.

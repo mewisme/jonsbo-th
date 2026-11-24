@@ -8,4 +8,9 @@ Status: early development; hardware behavior is not yet validated. See `docs/`.
 - Intel CPUs only; needs the [PawnIO](https://pawnio.eu) driver (`winget install namazso.PawnIO`).
 - TH-240 is expected to work (same USB IDs as TH-360) but is unverified.
 
-Licensed under MIT OR Apache-2.0. GUI: Made with Slint.
+## License
+
+Project code and documentation are licensed under either the [MIT License](LICENSE-MIT)
+or the [Apache License 2.0](LICENSE-APACHE), at your option (`MIT OR Apache-2.0`).
+See [LICENSE](LICENSE) and [third-party licensing details](docs/licenses.md) for scope
+and third-party exceptions. GUI: Made with Slint.
