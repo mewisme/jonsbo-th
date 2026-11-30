@@ -57,6 +57,7 @@ fn cpu_supported() -> bool {
 
 /// Builds the EXECUTE_FN input: NUL-padded name then one u64 argument.
 fn execute_input(name: &str, arg: u64) -> [u8; FN_NAME_LEN + 8] {
+    assert!(name.len() <= FN_NAME_LEN, "PawnIO function name too long");
     let mut buf = [0u8; FN_NAME_LEN + 8];
     buf[..name.len()].copy_from_slice(name.as_bytes());
     buf[FN_NAME_LEN..].copy_from_slice(&arg.to_le_bytes());

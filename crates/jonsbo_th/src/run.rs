@@ -126,7 +126,13 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
-    crate::service::ensure_data_dir();
+    // JONSBO_TH_DATA is a development/test override outside %ProgramData%; skip hardening there.
+    if std::env::var_os("JONSBO_TH_DATA").is_none()
+        && let Err(e) = crate::service::ensure_data_dir()
+    {
+        eprintln!("error: data directory: {e}");
+        return 1;
+    }
     logger::init(true);
     if !acquire_instance_mutex() {
         eprintln!("error: another jonsbo_th instance is running");

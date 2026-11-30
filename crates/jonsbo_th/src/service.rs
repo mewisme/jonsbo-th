@@ -10,13 +10,17 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{HLOCAL, LocalFree};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+    GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT, SetNamedSecurityInfoW,
 };
-use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+use windows::Win32::Security::{
+    ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, OWNER_SECURITY_INFORMATION,
+    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+};
 use windows::Win32::Storage::FileSystem::CreateDirectoryW;
-use windows::core::{HSTRING, w};
+use windows::core::{BOOL, HSTRING, PWSTR, w};
 use windows_service::service::{
     PowerEventParam, ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState,
     ServiceStatus, ServiceType,
@@ -28,39 +32,116 @@ pub const SERVICE_NAME: &str = "JonsboTH";
 
 define_windows_service!(ffi_service_main, service_main);
 
-/// Creates `%ProgramData%\JonsboTH` with a restrictive DACL (SYSTEM/Admins full, Users read).
-/// An existing directory is left untouched.
-pub fn ensure_data_dir() {
-    let dir = logger::data_dir();
-    if dir.exists() {
-        return;
+/// Frees a `LocalAlloc`-family allocation on drop.
+struct LocalMem(*mut core::ffi::c_void);
+
+impl Drop for LocalMem {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: allocated by a Win32 call documented to require `LocalFree`.
+            unsafe {
+                let _ = LocalFree(Some(HLOCAL(self.0)));
+            }
+        }
     }
+}
+
+const DATA_DIR_SDDL: windows::core::PCWSTR =
+    w!("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;BU)");
+const SID_SYSTEM: &str = "S-1-5-18";
+const SID_ADMINISTRATORS: &str = "S-1-5-32-544";
+
+/// Creates `%ProgramData%\JonsboTH` if missing, then verifies it is owned by SYSTEM or
+/// Administrators and (re)applies the restrictive protected DACL (SYSTEM/Admins full,
+/// Users read), whether or not the directory already existed. Fails closed: an
+/// untrusted owner or a failed DACL update is an error, never a fallback to default ACLs.
+pub fn ensure_data_dir() -> Result<(), String> {
+    let dir = logger::data_dir();
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    }
+    let path = HSTRING::from(dir.as_os_str());
     let mut sd = PSECURITY_DESCRIPTOR::default();
-    // SAFETY: valid SDDL literal; the descriptor is freed below.
-    let ok = unsafe {
+    // SAFETY: valid SDDL literal; the descriptor is freed by `_sd_guard`.
+    unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            w!("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;BU)"),
+            DATA_DIR_SDDL,
             SDDL_REVISION_1,
             &mut sd,
             None,
         )
     }
-    .is_ok();
-    if ok {
-        let sa = SECURITY_ATTRIBUTES {
-            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: sd.0,
-            bInheritHandle: false.into(),
-        };
-        // SAFETY: `sa` and the wide path are live for the call.
-        let _ = unsafe { CreateDirectoryW(&HSTRING::from(dir.as_os_str()), Some(&sa)) };
-        // SAFETY: allocated by the conversion call above.
-        unsafe {
-            let _ = LocalFree(Some(HLOCAL(sd.0)));
-        }
+    .map_err(|e| format!("build security descriptor: {e}"))?;
+    let _sd_guard = LocalMem(sd.0);
+    let sa = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd.0,
+        bInheritHandle: false.into(),
+    };
+    // SAFETY: `sa` and the wide path are live for the call.
+    if let Err(e) = unsafe { CreateDirectoryW(&path, Some(&sa)) }
+        && e.code() != ERROR_ALREADY_EXISTS.to_hresult()
+    {
+        return Err(format!("create {}: {e}", dir.display()));
     }
-    // Fall back to default ACLs only if the secured creation failed for another reason.
-    let _ = std::fs::create_dir_all(&dir);
+
+    // Owner check: a directory pre-created by an unprivileged user keeps WRITE_DAC for
+    // that user no matter what the DACL says.
+    let mut owner = PSID::default();
+    let mut owner_sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: out-pointers are live locals; `owner` points into `owner_sd`, freed by the guard.
+    let rc = unsafe {
+        GetNamedSecurityInfoW(
+            &path,
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
+            &mut owner_sd,
+        )
+    };
+    let _owner_guard = LocalMem(owner_sd.0);
+    if rc != ERROR_SUCCESS {
+        return Err(format!("read owner of {}: error {}", dir.display(), rc.0));
+    }
+    let mut sid_str = PWSTR::null();
+    // SAFETY: `owner` is a valid SID inside `owner_sd`; the string is freed by the guard.
+    unsafe { ConvertSidToStringSidW(owner, &mut sid_str) }
+        .map_err(|e| format!("format owner SID: {e}"))?;
+    let _sid_guard = LocalMem(sid_str.0.cast());
+    // SAFETY: NUL-terminated string just produced by the conversion call.
+    let sid = unsafe { sid_str.to_string() }.map_err(|e| format!("owner SID: {e}"))?;
+    if sid != SID_SYSTEM && sid != SID_ADMINISTRATORS {
+        return Err(format!(
+            "{} is owned by {sid}, expected SYSTEM or Administrators; refusing to use it",
+            dir.display()
+        ));
+    }
+
+    let mut present = BOOL::default();
+    let mut defaulted = BOOL::default();
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    // SAFETY: out-pointers are live locals; `dacl` points into `sd`, which outlives its use.
+    unsafe { GetSecurityDescriptorDacl(sd, &mut present, &mut dacl, &mut defaulted) }
+        .map_err(|e| format!("read DACL: {e}"))?;
+    // SAFETY: `dacl` is the DACL of `sd`; the path is live.
+    let rc = unsafe {
+        SetNamedSecurityInfoW(
+            &path,
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            Some(dacl),
+            None,
+        )
+    };
+    if rc != ERROR_SUCCESS {
+        return Err(format!("apply DACL to {}: error {}", dir.display(), rc.0));
+    }
+    Ok(())
 }
 
 /// State shared between the engine thread and the IPC thread.
@@ -192,7 +273,11 @@ pub fn dispatch() -> i32 {
 }
 
 fn service_main(_args: Vec<OsString>) {
-    ensure_data_dir();
+    if let Err(e) = ensure_data_dir() {
+        // The data directory cannot be trusted, so nothing is logged or served from it.
+        eprintln!("error: data directory: {e}");
+        return;
+    }
     logger::init(false);
     if let Err(e) = run_service() {
         log::error!("service failed: {e}");
