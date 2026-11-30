@@ -35,7 +35,7 @@ fn status_and_config_over_the_pipe() {
             ipc::request(&Request::GetStatus),
             Err(IpcError::Unavailable)
         ),
-        "a jonsbo_th instance is already running; stop it before running this test"
+        "a jonsbo-th-service instance is already running; stop it before running this test"
     );
     let dir = tempfile::tempdir().unwrap();
     let _p = Proc(

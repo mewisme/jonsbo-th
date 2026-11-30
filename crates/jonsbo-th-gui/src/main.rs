@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use view::StatusView;
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{IsUserAnAdmin, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -196,7 +196,34 @@ fn spawn_worker(
     tx
 }
 
+/// The GUI always runs elevated so service control needs no further prompts. A non-elevated
+/// launch re-runs this executable through UAC and exits; declining UAC just exits.
+/// (Done at run time instead of a manifest so test executables stay runnable unelevated.)
+fn ensure_elevated() -> bool {
+    // SAFETY: no arguments or pointers.
+    if unsafe { IsUserAnAdmin() }.as_bool() {
+        return true;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        // SAFETY: all string arguments are valid wide strings that outlive the call.
+        let _ = unsafe {
+            ShellExecuteW(
+                None,
+                w!("runas"),
+                &HSTRING::from(exe.as_os_str()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+    }
+    false
+}
+
 fn main() -> Result<(), slint::PlatformError> {
+    if !ensure_elevated() {
+        return Ok(());
+    }
     let ui = AppWindow::new()?;
     ui.set_version_text(format!("GUI v{}", env!("CARGO_PKG_VERSION")).into());
     let inflight = Arc::new(AtomicBool::new(false));

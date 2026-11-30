@@ -2308,24 +2308,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "jonsbo_th"
+name = "jonsbo-th-core"
 version = "0.1.0"
 dependencies = [
- "hidapi",
- "jonsbo_th_core",
- "log",
- "sha2",
+ "serde",
+ "serde_json",
  "tempfile",
- "windows",
- "windows-service",
- "winresource",
+ "toml",
 ]
 
 [[package]]
-name = "jonsbo_th_config"
+name = "jonsbo-th-gui"
 version = "0.1.0"
 dependencies = [
- "jonsbo_th_core",
+ "jonsbo-th-core",
  "slint",
  "slint-build",
  "windows",
@@ -2333,13 +2329,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "jonsbo_th_core"
+name = "jonsbo-th-service"
 version = "0.1.0"
 dependencies = [
- "serde",
- "serde_json",
+ "hidapi",
+ "jonsbo-th-core",
+ "log",
+ "sha2",
  "tempfile",
- "toml",
+ "windows",
+ "windows-service",
+ "winresource",
 ]
 
 [[package]]

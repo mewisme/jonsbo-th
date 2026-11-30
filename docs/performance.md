@@ -13,7 +13,7 @@ All numbers below were measured with `scripts/measure.ps1`. Anything not listed 
 ## Not yet measured (requires hardware/admin)
 - Installed service with the real PawnIO sensor and the real HID display, 30 min idle and 8 h soak (only 60 s dry-run done).
 - HID write latency (`jonsbo-th-service bench --write`, typed YES).
-- GUI open/close cost (`jonsbo_th_config`).
+- GUI open/close cost (`jonsbo-th-gui`).
 - Suspend/resume and reconnect behaviour over time.
 
 ## How to measure

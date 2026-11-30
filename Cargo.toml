@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/jonsbo_th_core", "crates/jonsbo_th", "crates/jonsbo_th_config"]
+members = ["crates/jonsbo-th-core", "crates/jonsbo-th-service", "crates/jonsbo-th-gui"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,5 +1,5 @@
 [package]
-name = "jonsbo_th"
+name = "jonsbo-th-service"
 description = "Jonsbo TH Windows service: CPU package temperature to Jonsbo TH display"
 version.workspace = true
 edition.workspace = true
@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
-jonsbo_th_core = { version = "0.1.0", path = "../jonsbo_th_core" }
+jonsbo-th-core = { version = "0.1.0", path = "../jonsbo-th-core" }
 log = "0.4.35"
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_Security", "Win32_System_Console", "Win32_System_Threading", "Win32_System_Pipes", "Win32_Security_Authorization", "Win32_System_Services", "Win32_UI_Shell"] }
 windows-service = "0.8.1"

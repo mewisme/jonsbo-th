@@ -1,5 +1,5 @@
 [package]
-name = "jonsbo_th_core"
+name = "jonsbo-th-core"
 description = "Protocol, configuration, IPC and smoothing for Jonsbo TH"
 version.workspace = true
 edition.workspace = true
