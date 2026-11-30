@@ -5,31 +5,89 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cargo build --workspace --release
-      - name: Portable zip
+
+      - name: Resolve version and check it against Cargo.toml
+        id: ver
         shell: pwsh
         run: |
           $v = "${{ github.ref_name }}".TrimStart("v")
+          $cargo = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $base = $v -replace '-.*$', ''
+          if ($base -ne $cargo) { throw "Tag $v does not match Cargo.toml version $cargo" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "prerelease=$($v.Contains('-').ToString().ToLower())" >> $env:GITHUB_OUTPUT
+
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}" -replace '-.*$', ''
+          $text = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($text, "(?ms)^## \[$([regex]::Escape($v))\][^\r\n]*\r?\n(.*?)(?=^## \[|^\[[^\]]+\]: )")
+          if (-not $m.Success) { throw "No CHANGELOG.md section for $v" }
+          $notes = $m.Groups[1].Value.Trim()
+          $footer = @"
+
+          ---
+
+          ### Install
+
+          1. ``winget install namazso.PawnIO`` (once; third-party driver, not bundled).
+          2. Run ``jonsbo_th-${{ steps.ver.outputs.version }}-setup.exe`` as Administrator.
+          3. Open **Jonsbo TH Settings**.
+
+          Prefer no installer: extract ``jonsbo_th-${{ steps.ver.outputs.version }}-portable.zip`` into a protected folder. See the [install guide](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/install.md).
+
+          Verify: compare ``SHA256SUMS.txt`` or run ``gh attestation verify <file> --repo ${{ github.repository }}``.
+          "@
+          Set-Content -Path release-notes.md -Value ($notes + "`n" + ($footer)) -Encoding utf8
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo build --workspace --release
+
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
           New-Item -ItemType Directory -Force dist/portable | Out-Null
-          Copy-Item target/release/jonsbo-th-service.exe, target/release/jonsbo-th-gui.exe, README.md, LICENSE, LICENSE-MIT, LICENSE-APACHE dist/portable
+          Copy-Item target/release/jonsbo-th-service.exe, target/release/jonsbo-th-gui.exe, README.md, CHANGELOG.md, LICENSE, NOTICE, installer/THIRD-PARTY-NOTICES.txt, installer/LICENSE-Slint-Royalty-free-2.0.md dist/portable
+          Copy-Item assets/pawnio/LICENSE dist/portable/LICENSE-IntelMSR-LGPL-2.1
           Compress-Archive -Path dist/portable/* -DestinationPath "dist/jonsbo_th-$v-portable.zip"
+
       - name: Installer
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $v = "${{ github.ref_name }}".TrimStart("v")
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer/jonsbo_th.iss
+          $v = "${{ steps.ver.outputs.version }}"
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}", $env:ProgramFiles -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          & $iscc.FullName "/DAppVersion=$v" installer/jonsbo_th.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+
       - name: Checksums
         shell: pwsh
         run: Get-ChildItem dist/*.zip, dist/*.exe | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content dist/SHA256SUMS.txt
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*-setup.exe
+
       - uses: softprops/action-gh-release@v2
         with:
+          name: Jonsbo TH ${{ steps.ver.outputs.version }}
+          body_path: release-notes.md
+          prerelease: ${{ steps.ver.outputs.prerelease }}
+          fail_on_unmatched_files: true
           files: |
             dist/*.zip
             dist/*-setup.exe

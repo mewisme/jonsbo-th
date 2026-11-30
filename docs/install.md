@@ -1,48 +1,86 @@
-# Installation
+# Install
 
 ## Requirements
-- Windows 11 x64, Intel CPU with package thermal sensor (i5-14600K validated target).
-- Jonsbo TH-240/TH-360 connected through its USB header cable.
-- [PawnIO](https://pawnio.eu) driver: `winget install namazso.PawnIO`. It is a signed third-party driver and is never bundled or removed by this project.
-- Close the official Jonsbo PC Monitor app; two programs must not write to the display.
 
-## Installer (release builds)
-Run `jonsbo_th-<version>-setup.exe` as Administrator. It installs both executables, registers the `JonsboTH` service (automatic start, LocalSystem) and starts it. Uninstalling removes the service; PawnIO and `%ProgramData%\JonsboTH` are left in place.
+| | |
+|---|---|
+| OS | Windows 11 x64 |
+| CPU | Intel with package thermal sensor (validated: i5-14600K) |
+| Display | Jonsbo TH-240 / TH-360 connected through its USB header cable |
+| Driver | [PawnIO](https://pawnio.eu) |
 
-## Portable / from source
+> [!IMPORTANT]
+> Close the official Jonsbo PC Monitor app. Two programs must not write to the display.
+
+### 1. Install PawnIO
+
+```powershell
+winget install namazso.PawnIO
+```
+
+PawnIO is a signed third-party driver. This project never bundles, installs or removes it. If it is missing, the GUI shows a first-run setup page with the same command.
+
+## Installer
+
+1. Download `jonsbo_th-<version>-setup.exe` from the [latest release](https://github.com/mewisme/jonsbo-th/releases/latest).
+2. Run it as Administrator and accept the license.
+3. Optional: leave **Open the Jonsbo TH tray icon when I sign in to Windows** ticked to get the tray icon after every sign-in.
+4. Open **Jonsbo TH Settings** from the Start menu, or let the installer open it in the tray.
+
+The installer is always machine-wide (`C:\Program Files\JonsboTH`). A LocalSystem service must never run from a user-writable folder, so there is no per-user mode. It installs both executables, registers the `JonsboTH` service (automatic start, LocalSystem) and starts it.
+
+<details>
+<summary>Silent install / uninstall</summary>
+
+From an elevated prompt:
+
+```powershell
+.\jonsbo_th-<version>-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+& "C:\Program Files\JonsboTH\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+```
+
+</details>
+
+### Upgrade
+
+Run the newer installer over the old one. A running GUI is closed, and the running service is replaced in place and your configuration is kept.
+
+### Uninstall
+
+Use **Settings → Apps → Installed apps → Jonsbo TH**. The service and the sign-in task are removed and a running GUI is closed. PawnIO and `%ProgramData%\JonsboTH` (config and logs) are left in place; delete the folder manually for a clean slate.
+
+## Portable zip
+
+`jonsbo_th-<version>-portable.zip` contains both executables and the license files. Extract it to a **protected folder** such as `C:\Program Files\JonsboTH`, then from an elevated terminal:
+
+```powershell
+.\jonsbo-th-service.exe install
+.\jonsbo-th-service.exe start
+.\jonsbo-th-gui.exe
+```
+
+> [!WARNING]
+> Do not run the service from a folder that standard users can write to. The service runs as SYSTEM, so a replaceable executable is a privilege-escalation path.
+
+## Build from source
+
 ```powershell
 cargo build --release
 # elevated terminal:
 target\release\jonsbo-th-service.exe install
 target\release\jonsbo-th-service.exe start
-target\release\jonsbo-th-gui.exe     # optional GUI
+target\release\jonsbo-th-gui.exe
 ```
 
-## CLI
-| Command | Needs elevation | Purpose |
-|---|---|---|
-| `install` / `uninstall` | yes | register / remove the service |
-| `start` / `stop` / `restart` | yes | control the service |
-| `status` | no | show state and start type |
-| `autostart on\|off` | yes | automatic or manual start |
-| `run [--mock-temp C] [--dry-run]` | admin for the real sensor | foreground mode; `--dry-run` prints frames, no hardware write |
-| `probe` | no | list HID interfaces, validate descriptor, read sensor; never writes |
-| `probe --write-test` | no | sends 42, 0, 99, 100 after typing `YES` |
-| `bench [--write]` | admin for sensor | latency measurement |
+See [Development](development.md) for toolchain details.
 
-## Configuration
-`%ProgramData%\JonsboTH\config.toml` (the update interval and smoothing are set in the GUI; `transmit_ms` and `source` are for advanced use and are edited here):
-```toml
-version = 1
-sample_ms = 1000     # 500..=5000
-transmit_ms = 200    # 200..=250 (500 and 300 flicker on the TH-360)
-smoothing = "off"    # off | light | medium
-source = "cpu_temp"  # what the display shows: cpu_temp | cpu_usage (percent)
+## Verify a download
+
+```powershell
+(Get-FileHash .\jonsbo_th-<version>-setup.exe -Algorithm SHA256).Hash.ToLower()   # compare with SHA256SUMS.txt
+gh attestation verify .\jonsbo_th-<version>-setup.exe --repo mewisme/jonsbo-th
 ```
-Logs: `%ProgramData%\JonsboTH\logs\jonsbo_th.log` (1 MiB rotation). `JONSBO_TH_LOG=debug` for more detail. `JONSBO_TH_DATA` overrides the data directory (development).
 
-## GUI
-`jonsbo-th-gui.exe` is one window: a status line (Working, Waiting for display, Sensor problem, Driver missing, Service stopped), the CPU temperature as a ring with a five-minute history, and four settings saved as soon as you change them: update interval (how often the temperature is read and the display number can change: 0.5, 1, 2 or 5 s; `sample_ms`), smoothing, start with Windows, and theme (System follows Windows). The theme is stored per user in `%LOCALAPPDATA%\Jonsbo TH\gui.toml`. "Details" holds technical information, Reconnect, Restart service, Open log folder and Copy diagnostics (a plain-text report for bug reports).
+## Next
 
-### Tray
-Closing the window keeps the GUI running in the notification area; the icon shows the current number on a colour that follows the reading. Click it to reopen the window. The right-click menu has: Open Jonsbo TH, the current reading, Reconnect display, Start with Windows (checkbox), Open log folder and Quit. Quit closes the GUI only; the service keeps updating the display. Starting the GUI again while it runs in the tray just shows its window.
+[Usage](usage.md) · [Configuration](configuration.md) · [Troubleshooting](troubleshooting.md)

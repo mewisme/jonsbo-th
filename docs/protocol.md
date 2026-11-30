@@ -1,8 +1,10 @@
 # TH-series HID report format
 
-Status: protocol facts come from public third-party documentation. Items marked **unverified** have not been tested by this project on hardware.
+> [!NOTE]
+> Facts come from public third-party documentation. Items marked **unverified** have not been tested by this project on hardware.
 
 ## Device
+
 | Field | Value |
 |---|---|
 | VID | `0x5131` |
@@ -17,17 +19,30 @@ Status: protocol facts come from public third-party documentation. Items marked 
 TH-240 and TH-360 share VID/PID and cannot be told apart over USB (product string `FBB`). The project reports "Jonsbo TH-240/TH-360". TH-240 compatibility is **unverified**.
 
 ## Payload (64 bytes)
+
 | Offset | Meaning |
 |---|---|
-| 0..=2 | header `00 01 02` |
-| 3 | temperature, integer part (display shows two digits; max 99) |
-| 4 | hundredths (always 0 here: sensor resolution is 1 °C) |
-| 5 | unit, `0` = °C |
-| 15 | copy of unit |
+| `0..=2` | header `00 01 02` |
+| `3` | temperature, integer part (display shows two digits; max 99) |
+| `4` | hundredths (always 0 here: sensor resolution is 1 °C) |
+| `5` | unit, `0` = °C |
+| `15` | copy of unit |
 | others | irrelevant, zero |
 
-No handshake, ACK or checksum. The official app resends every 200 ms; the Linux project reports 500 ms works on a TH-360. Behavior when writes stop and at slower cadences is **unverified**.
+## Cadence
+
+No handshake, ACK or checksum. The official app resends every **200 ms**.
+
+| Interval | Result on a TH-360 |
+|---|---|
+| 500 ms | flickers (alternates full-bright and normal) |
+| 300 ms | flickers |
+| 200 ms | stable |
+| 250 ms | **untested** |
+
+Behaviour when writes stop is **unverified**.
 
 ## Sources
+
 - jonsbolite `PROTOCOL.md` (license not checked; no code used).
 - htkhiem/jonsbo-th-linux README (GPL-3.0; no code used).

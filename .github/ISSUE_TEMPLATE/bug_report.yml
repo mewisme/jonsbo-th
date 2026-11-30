@@ -1,0 +1,38 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [troubleshooting guide](https://github.com/mewisme/jonsbo-th/blob/main/docs/troubleshooting.md) first.
+  - type: input
+    id: version
+    attributes:
+      label: Jonsbo TH version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Display, CPU and Windows build
+      placeholder: "TH-360, i5-14600K, Windows 11 24H2"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: In the GUI open Details, press Copy diagnostics, and paste here.
+      render: text
