@@ -18,6 +18,6 @@ or the [Apache License 2.0](LICENSE-APACHE), at your option (`MIT OR Apache-2.0`
 See [LICENSE](LICENSE) and [third-party licensing details](docs/licenses.md) for scope
 and third-party exceptions.
 
-Made by [Mew](https://mewis.me) ([GitHub](https://github.com/mewisme)).
+Made by [Mew](https://github.com/mewisme).
 
 [![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)

@@ -408,7 +408,13 @@ fn run_service() -> windows_service::Result<()> {
             let _ = handler_tx.try_send(Command::Suspend);
             ServiceControlHandlerResult::NoError
         }
-        ServiceControl::PowerEvent(PowerEventParam::ResumeAutomatic) => {
+        // Windows sends ResumeAutomatic on every wake and ResumeSuspend when the user caused it;
+        // reacting to all of them means a missed one cannot leave the engine suspended.
+        ServiceControl::PowerEvent(
+            PowerEventParam::ResumeAutomatic
+            | PowerEventParam::ResumeSuspend
+            | PowerEventParam::ResumeCritical,
+        ) => {
             let _ = handler_tx.try_send(Command::Resume);
             ServiceControlHandlerResult::NoError
         }

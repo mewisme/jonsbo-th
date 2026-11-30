@@ -12,10 +12,9 @@ AppId={{7E1D3C52-6B0E-4C5C-9D3A-4A9A5B6B2F10}
 AppName=Jonsbo TH
 AppVersion={#AppVersion}
 AppPublisher=Mew
-AppPublisherURL=https://mewis.me
+AppPublisherURL=https://github.com/mewisme
 DefaultDirName={autopf}\JonsboTH
 DisableProgramGroupPage=yes
-UsedUserAreasWarning=no
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -40,8 +39,7 @@ Source: "LICENSE-Slint-Royalty-free-2.0.md"; DestDir: "{app}"; Flags: ignorevers
 Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{commonprograms}\Jonsbo TH\Jonsbo TH Settings"; Filename: "{app}\jonsbo-th-gui.exe"; Check: ShortcutsForAllUsers
-Name: "{userprograms}\Jonsbo TH\Jonsbo TH Settings"; Filename: "{app}\jonsbo-th-gui.exe"; Check: not ShortcutsForAllUsers
+Name: "{commonprograms}\Jonsbo TH\Jonsbo TH Settings"; Filename: "{app}\jonsbo-th-gui.exe"
 
 [Run]
 Filename: "{app}\jonsbo-th-service.exe"; Parameters: "install"; Flags: runhidden waituntilterminated; StatusMsg: "Registering service..."
@@ -53,14 +51,6 @@ Filename: "{app}\jonsbo-th-service.exe"; Parameters: "uninstall"; Flags: runhidd
 [Code]
 var
   DriverPage: TOutputMsgWizardPage;
-  ScopePage: TInputOptionWizardPage;
-
-{ The program and service are always installed machine-wide: a LocalSystem service must never
-  run from a user-writable folder. This choice only decides who gets the Start Menu shortcut. }
-function ShortcutsForAllUsers: Boolean;
-begin
-  Result := ScopePage.Values[0];
-end;
 
 function PawnIoInstalled: Boolean;
 begin
@@ -69,13 +59,6 @@ end;
 
 procedure InitializeWizard;
 begin
-  ScopePage := CreateInputOptionPage(wpSelectDir, 'Start Menu shortcut',
-    'Who should get the Jonsbo TH Settings shortcut?',
-    'The program and the background service are installed for all users of this PC (the service runs as LocalSystem and needs administrator rights). This choice only controls the Start Menu shortcut.',
-    True, False);
-  ScopePage.Add('All users (recommended)');
-  ScopePage.Add('Only me (' + GetUserNameString + ')');
-  ScopePage.Values[0] := True;
   if not PawnIoInstalled then
   begin
     DriverPage := CreateOutputMsgPage(wpLicense, 'PawnIO driver not found',
