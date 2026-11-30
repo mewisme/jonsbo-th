@@ -31,7 +31,7 @@ target\release\jonsbo-th-gui.exe     # optional GUI
 | `bench [--write]` | admin for sensor | latency measurement |
 
 ## Configuration
-`%ProgramData%\JonsboTH\config.toml` (smoothing is set in the GUI; the intervals are for advanced use and are edited here):
+`%ProgramData%\JonsboTH\config.toml` (the update interval and smoothing are set in the GUI; `transmit_ms` is for advanced use and is edited here):
 ```toml
 version = 1
 sample_ms = 1000     # 500..=5000
@@ -41,4 +41,4 @@ smoothing = "off"    # off | light | medium
 Logs: `%ProgramData%\JonsboTH\logs\jonsbo_th.log` (1 MiB rotation). `JONSBO_TH_LOG=debug` for more detail. `JONSBO_TH_DATA` overrides the data directory (development).
 
 ## GUI
-`jonsbo-th-gui.exe` is one window: a status line (Working, Waiting for display, Sensor problem, Driver missing, Service stopped), the CPU temperature as a ring with a five-minute history, and three settings saved as soon as you change them: smoothing, start with Windows, and theme (System follows Windows). The theme is stored per user in `%LOCALAPPDATA%\Jonsbo TH\gui.toml`. "Details" holds technical information, Reconnect, Restart service, Open log folder and Copy diagnostics (a plain-text report for bug reports). Old `theme = ...` lines in `config.toml` are ignored.
+`jonsbo-th-gui.exe` is one window: a status line (Working, Waiting for display, Sensor problem, Driver missing, Service stopped), the CPU temperature as a ring with a five-minute history, and four settings saved as soon as you change them: update interval (how often the temperature is read and the display number can change: 0.5, 1, 2 or 5 s; `sample_ms`), smoothing, start with Windows, and theme (System follows Windows). The theme is stored per user in `%LOCALAPPDATA%\Jonsbo TH\gui.toml`. "Details" holds technical information, Reconnect, Restart service, Open log folder and Copy diagnostics (a plain-text report for bug reports). Old `theme = ...` lines in `config.toml` are ignored.

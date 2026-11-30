@@ -44,11 +44,13 @@ export global AppState {
     in-out property <bool> license-accepted: false;
 
     // Settings and navigation
+    in-out property <int> refresh-index: 1;
     in-out property <int> smoothing-index: 0;
     in-out property <int> theme-index: 0;
     in-out property <bool> autostart: false;
     in-out property <bool> details-open: false;
 
+    callback refresh-changed(int);
     callback smoothing-changed(int);
     callback theme-changed(int);
     callback autostart-toggled(bool);

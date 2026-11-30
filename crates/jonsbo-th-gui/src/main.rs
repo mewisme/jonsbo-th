@@ -6,6 +6,7 @@
 
 mod chart;
 mod driver;
+mod refresh;
 mod settings;
 mod view;
 
@@ -28,12 +29,14 @@ slint::include_modules!();
 /// How long a toggled autostart switch ignores the (stale) value reported by the service.
 const AUTOSTART_HOLD: Duration = Duration::from_secs(4);
 const NOTICE_TIMEOUT: Duration = Duration::from_secs(3);
+/// The service config is re-read every this many one-second polls.
+const CONFIG_REFRESH_POLLS: u32 = 5;
 /// The only link the footer can open; the UI passes no URL.
 const AUTHOR_GITHUB_URL: &str = "https://github.com/mewisme";
 
 enum Job {
     Poll,
-    SetSmoothing(Smoothing),
+    Change(Change),
     Reconnect,
 }
 
@@ -41,6 +44,22 @@ fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// A setting edited in the window; everything else in the config is sent back untouched.
+#[derive(Clone, Copy)]
+enum Change {
+    Smoothing(Smoothing),
+    SampleMs(u32),
+}
+
+impl Change {
+    fn apply(self, c: Config) -> Config {
+        match self {
+            Self::Smoothing(smoothing) => Config { smoothing, ..c },
+            Self::SampleMs(sample_ms) => Config { sample_ms, ..c },
+        }
+    }
 }
 
 fn smoothing_index(s: Smoothing) -> i32 {
@@ -169,19 +188,24 @@ fn spawn_worker(
     std::thread::Builder::new()
         .name("ipc".into())
         .spawn(move || {
-            // The service's config as last read; the GUI only changes `smoothing` and sends
-            // the rest back untouched.
+            // The service's config as last read.
             let mut config: Option<Config> = None;
             let mut history = chart::History::default();
+            let mut polls = 0u32;
             for job in rx {
                 match job {
                     Job::Poll => {
                         let status = status_of(ipc::request(&Request::GetStatus));
                         let mut synced = None;
+                        polls = polls.wrapping_add(1);
                         match &status {
-                            Ok(_) if config.is_none() => {
-                                if let Ok(Response::Config(c)) = ipc::request(&Request::GetConfig) {
-                                    synced = Some(c.smoothing);
+                            // Read on connect, then every few polls so changes made elsewhere
+                            // (another client, an edited config.toml) show up in the controls.
+                            Ok(_) if config.is_none() || polls % CONFIG_REFRESH_POLLS == 0 => {
+                                if let Ok(Response::Config(c)) = ipc::request(&Request::GetConfig)
+                                    && config.as_ref() != Some(&c)
+                                {
+                                    synced = Some((c.smoothing, c.sample_ms));
                                     config = Some(c);
                                 }
                             }
@@ -198,14 +222,15 @@ fn spawn_worker(
                         let hold = autostart_hold_until.load(Ordering::Relaxed) > now_ms();
                         let _ = ui.upgrade_in_event_loop(move |ui| {
                             apply_view(&ui, &view, spark.as_ref(), hold);
-                            if let Some(s) = synced {
-                                ui.global::<AppState>()
-                                    .set_smoothing_index(smoothing_index(s));
+                            if let Some((smoothing, sample_ms)) = synced {
+                                let s = ui.global::<AppState>();
+                                s.set_smoothing_index(smoothing_index(smoothing));
+                                s.set_refresh_index(refresh::index_of(sample_ms));
                             }
                         });
                         inflight.store(false, Ordering::Release);
                     }
-                    Job::SetSmoothing(s) => {
+                    Job::Change(change) => {
                         let current = match config.clone() {
                             Some(c) => Some(c),
                             None => match ipc::request(&Request::GetConfig) {
@@ -215,7 +240,7 @@ fn spawn_worker(
                         };
                         let result = match current {
                             Some(c) => {
-                                let next = Config { smoothing: s, ..c };
+                                let next = change.apply(c);
                                 match ipc::request(&Request::SetConfig {
                                     config: next.clone(),
                                 }) {
@@ -294,7 +319,15 @@ fn main() -> Result<(), slint::PlatformError> {
     state.on_smoothing_changed({
         let tx = tx.clone();
         move |i| {
-            let _ = tx.try_send(Job::SetSmoothing(smoothing_from_index(i)));
+            let _ = tx.try_send(Job::Change(Change::Smoothing(smoothing_from_index(i))));
+        }
+    });
+    state.on_refresh_changed({
+        let tx = tx.clone();
+        move |i| {
+            if let Some(ms) = refresh::from_index(i) {
+                let _ = tx.try_send(Job::Change(Change::SampleMs(ms)));
+            }
         }
     });
     state.on_theme_changed({

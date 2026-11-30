@@ -11,8 +11,8 @@ export component AppWindow inherits Window {
     icon: @image-url("../../../assets/logo/icon-256.png");
     min-width: 420px;
     max-width: 420px;
-    min-height: 560px;
-    preferred-height: 640px;
+    min-height: 620px;
+    preferred-height: 690px;
 
     property <int> theme: AppState.theme-index;
     property <bool> show-gauge: AppState.phase == "loading" || AppState.phase == "working" || AppState.phase == "waiting";
@@ -108,6 +108,18 @@ export component AppWindow inherits Window {
                     font-size: 11px;
                     color: Palette.foreground;
                     opacity: 0.6;
+                }
+                SettingRow {
+                    label: "Update interval";
+                    enabled: AppState.reachable;
+                    Segmented {
+                        width: 250px;
+                        label: "Update interval";
+                        model: ["0.5 s", "1 s", "2 s", "5 s"];
+                        enabled: AppState.reachable;
+                        current-index <=> AppState.refresh-index;
+                        selected(i) => { AppState.refresh-changed(i); }
+                    }
                 }
                 SettingRow {
                     label: "Smoothing";
