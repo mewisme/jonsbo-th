@@ -75,15 +75,28 @@ impl History {
 
     pub fn sparkline(&self) -> Option<Sparkline> {
         let values: Vec<f32> = self.samples.iter().copied().collect();
-        sparkline(&values)
+        let mut spark = sparkline(&values)?;
+        spark.span = span_label(values.len());
+        Some(spark)
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sparkline {
     pub commands: String,
+    /// How much time the line covers, e.g. `last 40 s` or `last 5 min`.
+    pub span: String,
     /// Axis range label, e.g. `42-58 °C`.
     pub range: String,
+}
+
+/// One sample per second, so the sample count is the covered time in seconds.
+pub fn span_label(samples: usize) -> String {
+    if samples < 90 {
+        format!("last {samples} s")
+    } else {
+        format!("last {} min", samples / 60)
+    }
 }
 
 /// Polyline over the samples scaled into `SPARK_W` x `SPARK_H`; `None` below two samples.
@@ -113,7 +126,11 @@ pub fn sparkline(values: &[f32]) -> Option<Sparkline> {
     } else {
         format!("{:.0}-{:.0} \u{b0}C", shown_lo, shown_hi)
     };
-    Some(Sparkline { commands, range })
+    Some(Sparkline {
+        commands,
+        span: String::new(),
+        range,
+    })
 }
 
 #[cfg(test)]
@@ -176,6 +193,14 @@ mod tests {
     }
 
     #[test]
+    fn span_label_counts_seconds_then_minutes() {
+        assert_eq!(span_label(2), "last 2 s");
+        assert_eq!(span_label(89), "last 89 s");
+        assert_eq!(span_label(90), "last 1 min");
+        assert_eq!(span_label(300), "last 5 min");
+    }
+
+    #[test]
     fn history_keeps_only_the_newest_samples() {
         let mut h = History::default();
         for i in 0..(HISTORY_LEN + 10) {
@@ -183,6 +208,7 @@ mod tests {
         }
         let s = h.sparkline().unwrap();
         assert!(s.range.starts_with("10-"), "{}", s.range);
+        assert_eq!(s.span, "last 5 min");
         h.clear();
         assert!(h.sparkline().is_none());
     }

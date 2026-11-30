@@ -7,7 +7,7 @@ use hidapi::HidApi;
 use jonsbo_th_core::protocol::REPORT_LEN;
 use std::sync::OnceLock;
 use std::sync::mpsc::{SyncSender, sync_channel};
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::core::{BOOL, w};
@@ -66,11 +66,16 @@ unsafe extern "system" fn on_ctrl(_: u32) -> BOOL {
 }
 
 /// Takes the single-instance mutex; `false` when another instance holds it.
+///
+/// The service creates the mutex in session 0 at a higher integrity level, so a foreground
+/// process (even an elevated one) is refused access to it: that refusal also means "taken".
 pub fn acquire_instance_mutex() -> bool {
     // SAFETY: valid NUL-terminated name; the handle is intentionally kept for the process lifetime.
     unsafe {
-        let _h = CreateMutexW(None, false, w!("Global\\JonsboTH.Instance"));
-        GetLastError() != ERROR_ALREADY_EXISTS
+        match CreateMutexW(None, false, w!("Global\\JonsboTH.Instance")) {
+            Ok(_) => GetLastError() != ERROR_ALREADY_EXISTS,
+            Err(e) => e.code() != ERROR_ACCESS_DENIED.to_hresult(),
+        }
     }
 }
 

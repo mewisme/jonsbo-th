@@ -9,5 +9,7 @@
 | "Display not found" | Check the USB header cable; close the official Jonsbo app; `jonsbo-th-service probe` should list `5131:2007` with descriptor OK. |
 | Display shows nothing/freezes after the sensor fails | By design the service stops transmitting instead of inventing a value. The display's own behaviour when writes stop is **not yet hardware-verified**. |
 | Value capped at 99 | The display has two digits; readings above 99 C show 99. |
+| Service stops right after start with exit code 2 | It refused an untrustworthy `%ProgramData%\JonsboTH` (a link, or an ACL it could not repair). The reason is in `startup-error.log` next to `jonsbo-th-service.exe`. |
+| A `JonsboTH.untrusted-<time>` folder appeared in `%ProgramData%` | The service found `JonsboTH` owned by someone other than SYSTEM, Administrators or itself, moved it aside and created a clean one. Copy your old `config.toml` back if you want it, then delete the folder. |
 | Config problems | The GUI/`GetStatus` reports `config_error`; the service runs with defaults. Delete `config.toml` to reset. |
 | Pipe tests fail | A service instance is already running; stop it before `cargo test`. |

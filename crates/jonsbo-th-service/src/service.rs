@@ -10,16 +10,20 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HLOCAL, LocalFree};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE, HLOCAL, LocalFree,
+};
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
     GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT, SetNamedSecurityInfoW,
 };
 use windows::Win32::Security::{
-    ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, OWNER_SECURITY_INFORMATION,
-    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+    ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetTokenInformation,
+    OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows::Win32::Storage::FileSystem::CreateDirectoryW;
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{BOOL, HSTRING, PWSTR, w};
 use windows_service::service::{
     PowerEventParam, ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState,
@@ -51,16 +55,123 @@ const DATA_DIR_SDDL: windows::core::PCWSTR =
 const SID_SYSTEM: &str = "S-1-5-18";
 const SID_ADMINISTRATORS: &str = "S-1-5-32-544";
 
-/// Creates `%ProgramData%\JonsboTH` if missing, then verifies it is owned by SYSTEM or
-/// Administrators and (re)applies the restrictive protected DACL (SYSTEM/Admins full,
-/// Users read), whether or not the directory already existed. Fails closed: an
-/// untrusted owner or a failed DACL update is an error, never a fallback to default ACLs.
+/// `FILE_ATTRIBUTE_REPARSE_POINT`: symlinks and junctions.
+const REPARSE_POINT: u32 = 0x400;
+/// `ServiceSpecific` exit code when the data directory cannot be trusted.
+const EXIT_DATA_DIR: u32 = 2;
+
+fn sid_to_string(sid: PSID) -> Result<String, String> {
+    let mut text = PWSTR::null();
+    // SAFETY: `sid` is a valid SID; the string is freed by the guard.
+    unsafe { ConvertSidToStringSidW(sid, &mut text) }.map_err(|e| format!("format SID: {e}"))?;
+    let _guard = LocalMem(text.0.cast());
+    // SAFETY: NUL-terminated string just produced by the conversion call.
+    unsafe { text.to_string() }.map_err(|e| format!("SID text: {e}"))
+}
+
+/// Owner of `path` as a SID string.
+fn owner_sid(path: &HSTRING) -> Result<String, String> {
+    let mut owner = PSID::default();
+    let mut owner_sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: out-pointers are live locals; `owner` points into `owner_sd`, freed by the guard.
+    let rc = unsafe {
+        GetNamedSecurityInfoW(
+            path,
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
+            &mut owner_sd,
+        )
+    };
+    let _guard = LocalMem(owner_sd.0);
+    if rc != ERROR_SUCCESS {
+        return Err(format!("read owner: error {}", rc.0));
+    }
+    sid_to_string(owner)
+}
+
+/// SID of the account this process runs as (SYSTEM for the service).
+fn current_user_sid() -> Result<String, String> {
+    struct Token(HANDLE);
+    impl Drop for Token {
+        fn drop(&mut self) {
+            // SAFETY: handle opened below, closed exactly once.
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+    let mut handle = HANDLE::default();
+    // SAFETY: the pseudo handle needs no closing; `handle` is a live out-pointer.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut handle) }
+        .map_err(|e| format!("open process token: {e}"))?;
+    let token = Token(handle);
+    let mut len = 0u32;
+    // SAFETY: size query only; a null buffer with length 0 is allowed.
+    unsafe {
+        let _ = GetTokenInformation(token.0, TokenUser, None, 0, &mut len);
+    }
+    let mut buf = vec![0u8; len as usize];
+    // SAFETY: `buf` holds `len` writable bytes.
+    unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenUser,
+            Some(buf.as_mut_ptr().cast()),
+            len,
+            &mut len,
+        )
+    }
+    .map_err(|e| format!("read token user: {e}"))?;
+    // SAFETY: the buffer starts with a TOKEN_USER; it is only byte-aligned, so read unaligned.
+    let user = unsafe { std::ptr::read_unaligned(buf.as_ptr().cast::<TOKEN_USER>()) };
+    sid_to_string(user.User.Sid)
+}
+
+fn is_reparse(dir: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_attributes() & REPARSE_POINT != 0)
+}
+
+/// Moves an untrusted directory out of the way (renaming never follows links) so a fresh,
+/// correctly secured one can be created. Its contents stay available for inspection.
+fn quarantine(dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let name = dir
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let target = dir.with_file_name(format!("{name}.untrusted-{stamp}"));
+    std::fs::rename(dir, &target)
+        .map_err(|e| format!("move untrusted {} aside: {e}", dir.display()))?;
+    Ok(target)
+}
+
+/// Makes sure `%ProgramData%\JonsboTH` exists, belongs to a trusted owner (SYSTEM, Administrators
+/// or the account running this process), is not a link, and carries the restrictive protected
+/// DACL (SYSTEM/Admins full, Users read). An existing directory that fails the owner or link
+/// check is renamed aside and replaced. Anything else that goes wrong is an error: there is no
+/// fallback to default ACLs.
 pub fn ensure_data_dir() -> Result<(), String> {
     let dir = logger::data_dir();
     if let Some(parent) = dir.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
     let path = HSTRING::from(dir.as_os_str());
+    let me = current_user_sid()?;
+    let trusted = |sid: &str| sid == SID_SYSTEM || sid == SID_ADMINISTRATORS || sid == me;
+
+    if std::fs::symlink_metadata(&dir).is_ok() {
+        let owner_ok = owner_sid(&path).is_ok_and(|s| trusted(&s));
+        if is_reparse(&dir) || !owner_ok {
+            quarantine(&dir)?;
+        }
+    }
+
     let mut sd = PSECURITY_DESCRIPTOR::default();
     // SAFETY: valid SDDL literal; the descriptor is freed by `_sd_guard`.
     unsafe {
@@ -85,37 +196,11 @@ pub fn ensure_data_dir() -> Result<(), String> {
         return Err(format!("create {}: {e}", dir.display()));
     }
 
-    // Owner check: a directory pre-created by an unprivileged user keeps WRITE_DAC for
-    // that user no matter what the DACL says.
-    let mut owner = PSID::default();
-    let mut owner_sd = PSECURITY_DESCRIPTOR::default();
-    // SAFETY: out-pointers are live locals; `owner` points into `owner_sd`, freed by the guard.
-    let rc = unsafe {
-        GetNamedSecurityInfoW(
-            &path,
-            SE_FILE_OBJECT,
-            OWNER_SECURITY_INFORMATION,
-            Some(&mut owner),
-            None,
-            None,
-            None,
-            &mut owner_sd,
-        )
-    };
-    let _owner_guard = LocalMem(owner_sd.0);
-    if rc != ERROR_SUCCESS {
-        return Err(format!("read owner of {}: error {}", dir.display(), rc.0));
-    }
-    let mut sid_str = PWSTR::null();
-    // SAFETY: `owner` is a valid SID inside `owner_sd`; the string is freed by the guard.
-    unsafe { ConvertSidToStringSidW(owner, &mut sid_str) }
-        .map_err(|e| format!("format owner SID: {e}"))?;
-    let _sid_guard = LocalMem(sid_str.0.cast());
-    // SAFETY: NUL-terminated string just produced by the conversion call.
-    let sid = unsafe { sid_str.to_string() }.map_err(|e| format!("owner SID: {e}"))?;
-    if sid != SID_SYSTEM && sid != SID_ADMINISTRATORS {
+    // Verify what is there now (it may have been recreated by someone else in between).
+    let owner = owner_sid(&path).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if is_reparse(&dir) || !trusted(&owner) {
         return Err(format!(
-            "{} is owned by {sid}, expected SYSTEM or Administrators; refusing to use it",
+            "{} is a link or is owned by {owner}; refusing to use it",
             dir.display()
         ));
     }
@@ -273,12 +358,6 @@ pub fn dispatch() -> i32 {
 }
 
 fn service_main(_args: Vec<OsString>) {
-    if let Err(e) = ensure_data_dir() {
-        // The data directory cannot be trusted, so nothing is logged or served from it.
-        eprintln!("error: data directory: {e}");
-        return;
-    }
-    logger::init(false);
     if let Err(e) = run_service() {
         log::error!("service failed: {e}");
     }
@@ -304,6 +383,16 @@ fn status(
             Duration::ZERO
         },
         process_id: None,
+    }
+}
+
+/// Records why the service refused to start, in `startup-error.log` beside the executable.
+fn report_startup_failure(message: &str) {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::fs::write(
+            exe.with_file_name("startup-error.log"),
+            format!("{message}\n"),
+        );
     }
 }
 
@@ -333,6 +422,19 @@ fn run_service() -> windows_service::Result<()> {
         ServiceControlAccept::empty(),
         ServiceExitCode::Win32(0),
     ))?;
+
+    // The data directory holds the config and logs; never serve from one that cannot be
+    // trusted. The reason goes next to the executable (admin-only) and the SCM exit code.
+    if let Err(e) = ensure_data_dir() {
+        report_startup_failure(&e);
+        handle.set_service_status(status(
+            ServiceState::Stopped,
+            ServiceControlAccept::empty(),
+            ServiceExitCode::ServiceSpecific(EXIT_DATA_DIR),
+        ))?;
+        return Ok(());
+    }
+    logger::init(false);
 
     if !run::acquire_instance_mutex() {
         log::error!("another jonsbo-th-service instance is running");

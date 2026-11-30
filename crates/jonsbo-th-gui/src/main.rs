@@ -79,6 +79,7 @@ fn apply_view(
     s.set_updated_text(v.updated_text.as_str().into());
     s.set_chart_commands(spark.map_or_else(SharedString::new, |p| p.commands.as_str().into()));
     s.set_chart_range(spark.map_or_else(SharedString::new, |p| p.range.as_str().into()));
+    s.set_chart_span(spark.map_or_else(SharedString::new, |p| p.span.as_str().into()));
     s.set_problem_title(v.problem_title.as_str().into());
     s.set_problem_body(v.problem_body.as_str().into());
     s.set_problem_steps(v.problem_steps.as_str().into());
