@@ -8,6 +8,8 @@ fn embed_icon() {
     println!("cargo:rerun-if-changed=../../assets/logo/icon.ico");
     winresource::WindowsResource::new()
         .set_icon("../../assets/logo/icon.ico")
+        .set("FileDescription", "Jonsbo TH")
+        .set("ProductName", "Jonsbo TH")
         .set_manifest(MANIFEST)
         .compile()
         .expect("embed exe icon");

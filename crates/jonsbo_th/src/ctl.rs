@@ -89,7 +89,7 @@ pub fn install() -> i32 {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let info = ServiceInfo {
             name: SERVICE_NAME.into(),
-            display_name: "Jonsbo TH Temperature Display".into(),
+            display_name: "Jonsbo TH Service".into(),
             service_type: ServiceType::OWN_PROCESS,
             start_type: ServiceStartType::AutoStart,
             error_control: ServiceErrorControl::Normal,
