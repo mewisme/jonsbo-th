@@ -5,14 +5,14 @@
 | Item | Path |
 |---|---|
 | Config | `%ProgramData%\JonsboTH\config.toml` |
-| Log | `%ProgramData%\JonsboTH\logs\jonsbo_th.log` (1 MiB rotation, one old file) |
+| Log | `%ProgramData%\JonsboTH\logs\jonsbo_th.log` (rotates at 1 MiB into `jonsbo_th.log.1`, one old file kept) |
 | Theme | `%LOCALAPPDATA%\Jonsbo TH\gui.toml` |
 
 Paths come from the Windows known-folder APIs, not from environment variables. Standard users can read but not modify the data folder; change settings through the app. See [Security](security.md).
 
 ## `config.toml`
 
-The update interval and smoothing are normally set in the window. `transmit_ms` and `source` are advanced options edited here.
+`config.toml` does not exist until the first setting is saved; every key is optional and missing keys take the defaults shown. The update interval and smoothing are normally set in the window. `transmit_ms` and `source` are advanced options edited here.
 
 ```toml
 version = 1

@@ -17,6 +17,7 @@ First release.
 - Sleep/resume handling through a power-notification callback: HID and PawnIO handles are released on suspend and reopened on resume.
 - Command-line modes in the same executable: `--minimized`, `--autostart on|off`, `probe`, `probe --write-test`, `bench`, `bench --write`, `--help`, and a hardware-free `--dry-run --mock-temp --data-dir` development mode.
 - All-users installer (fixed to `C:\Program Files\JonsboTH`) and portable zip with SHA-256 checksums and build-provenance attestation. The installer stops and removes an old `JonsboTH` service if it finds one.
+- One-line install, `irm https://get.mewis.me/jonsbo-th.ps1 | iex`: downloads the release setup, verifies its SHA-256 and installs silently (`JONSBO_TH_VERSION`, `JONSBO_TH_SIGNIN`, `JONSBO_TH_UNINSTALL`). Release assets are named `jonsbo-th_<version>_windows_amd64_{setup.exe,portable.zip}`.
 - Fail-closed hardening: validated HID descriptor before any write, no fabricated readings, machine-wide single-instance lock, and refusal to use a `%ProgramData%\JonsboTH` folder, `logs` folder, config or log file that is a link, has several hard links, has an untrusted owner or is writable by non-administrators.
 
 ### Known limitations

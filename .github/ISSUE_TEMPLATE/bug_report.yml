@@ -34,5 +34,5 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics
-      description: In the GUI open Details, press Copy diagnostics, and paste here.
+      description: In the app open Details, press Copy diagnostics, and paste here.
       render: text

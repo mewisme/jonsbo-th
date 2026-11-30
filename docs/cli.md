@@ -8,10 +8,10 @@ Exit codes: `0` success, `1` runtime or permission error, `2` bad arguments. Unk
 |---|---|---|
 | `jonsbo-th.exe [--minimized]` | yes (a manual launch re-launches itself through UAC) | Run the app; `--minimized` starts hidden in the tray and never prompts |
 | `--autostart on\|off` | yes | Register or remove the sign-in task, then exit. Installed copy in `C:\Program Files\JonsboTH` only; elsewhere it exits 1 |
-| `probe` | only for the sensor reads | List HID interfaces, validate the descriptor, read the sensor three times; **never writes** |
-| `probe --write-test` | yes for the sensor | Send 42, 0, 99, 100 to a validated device after typing `YES` |
+| `probe` | only for the sensor reads | List HID interfaces (every one with VID `0x5131`), validate the descriptor of supported ones, read the sensor three times; **never writes** |
+| `probe --write-test` | no | Send 42, 0, 99, 100 to a validated device after typing `YES` (3 s each, 500 ms cadence; it never reads the sensor) |
 | `bench [--write]` | yes for the sensor | Sensor latency; `--write` measures HID write latency and needs `YES` |
-| `--help` | no | Usage |
+| `--help`, `-h` | no | Usage |
 
 > [!CAUTION]
 > `probe --write-test` and `bench --write` write to the display. They take the machine-wide `Global\JonsboTH.Instance` lock first, so **Quit** the tray app (and the official Jonsbo app) before running them; otherwise they refuse.

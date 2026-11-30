@@ -4,9 +4,9 @@
 
 ```powershell
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo build --workspace --release
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cargo build --locked --workspace --release
 ```
 
 CI runs exactly these, plus `cargo audit`. The minimum supported Rust version is 1.95 (Slint requires it).

@@ -6,9 +6,11 @@
 
 | Area | What it shows |
 |---|---|
-| Status line | **Working**, **Waiting for display**, **Sensor problem** or **Driver missing** (only for the temperature source) |
-| Ring | Current value with a five-minute history |
-| Details | Sensor, device IDs, product, device path, last update, last error, *Reconnect display*, *Open log folder*, *Copy diagnostics* |
+| Status line | **Connecting...** (first read pending), **Working**, **Waiting for display**, **Sensor problem** or **Driver missing** (only for the temperature source) |
+| Ring | Current value with a five-minute history; a line under it says what the display shows (for example *Display shows 42 °C*) |
+| Problem card | Appears for **Waiting for display** (with a *Try again* button and hints: check the USB header cable, close the official app) and **Sensor problem** (with the actionable error) |
+| Driver setup | Replaces the ring when PawnIO is missing: the `winget` command with a *Copy command* button and an *Open pawnio.eu* link, gated by a license checkbox. Reading starts by itself once PawnIO is installed |
+| Details | Sensor, device IDs, product, device path, last update, last error, *Reconnect display*, *Open log folder*, *Copy diagnostics*. The footer shows the version and *Made by Mew* (a link to github.com/mewisme) |
 
 ### Settings
 

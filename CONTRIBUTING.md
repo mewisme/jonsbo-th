@@ -24,8 +24,8 @@ Thanks for helping. Bug reports, hardware reports (other CPUs, TH-240) and pull 
 
    ```powershell
    cargo fmt --all -- --check
-   cargo clippy --workspace --all-targets -- -D warnings
-   cargo test --workspace
+   cargo clippy --locked --workspace --all-targets -- -D warnings
+   cargo test --locked --workspace
    ```
 
 4. Update the docs and the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) for user-visible changes.

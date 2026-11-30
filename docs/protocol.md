@@ -29,6 +29,11 @@ TH-240 and TH-360 share VID/PID and cannot be told apart over USB (product strin
 | `15` | copy of unit |
 | others | irrelevant, zero |
 
+Values are rounded half-up and saturate at 99. A NaN or negative reading is never sent.
+
+> [!NOTE]
+> The `cpu_usage` source sends the same report: the percentage goes in the integer byte and the unit byte stays `0`. How the display labels it is **not hardware-verified**.
+
 ## Cadence
 
 No handshake, ACK or checksum. The official app resends every **200 ms**.
