@@ -11,7 +11,8 @@
 AppId={{7E1D3C52-6B0E-4C5C-9D3A-4A9A5B6B2F10}
 AppName=Jonsbo TH
 AppVersion={#AppVersion}
-AppPublisher=Jonsbo TH contributors
+AppPublisher=Mew
+AppPublisherURL=https://mewis.me
 DefaultDirName={autopf}\JonsboTH
 DisableProgramGroupPage=yes
 UsedUserAreasWarning=no

@@ -28,6 +28,9 @@ slint::include_modules!();
 /// How long a toggled autostart switch ignores the (stale) value reported by the service.
 const AUTOSTART_HOLD: Duration = Duration::from_secs(4);
 const NOTICE_TIMEOUT: Duration = Duration::from_secs(3);
+/// The only links the footer can open; the UI passes no URL.
+const AUTHOR_SITE_URL: &str = "https://mewis.me";
+const AUTHOR_GITHUB_URL: &str = "https://github.com/mewisme";
 
 enum Job {
     Poll,
@@ -357,6 +360,8 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     state.on_open_driver_site(|| driver::open_url(driver::SITE_URL));
+    state.on_open_website(|| driver::open_url(AUTHOR_SITE_URL));
+    state.on_open_github(|| driver::open_url(AUTHOR_GITHUB_URL));
 
     let timer = Timer::default();
     let poll = move || {

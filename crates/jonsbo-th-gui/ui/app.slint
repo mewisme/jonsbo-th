@@ -155,11 +155,19 @@ export component AppWindow inherits Window {
             }
             Rectangle { horizontal-stretch: 1; }
             Text {
-                text: AppState.version-text + " \u{b7} Made with Slint";
+                text: AppState.version-text + " \u{b7} Made by Mew";
                 color: Palette.foreground;
                 opacity: 0.6;
                 font-size: 12px;
                 vertical-alignment: center;
+            }
+            LinkButton {
+                text: "mewis.me";
+                clicked => { AppState.open-website(); }
+            }
+            LinkButton {
+                text: "GitHub";
+                clicked => { AppState.open-github(); }
             }
         }
     }

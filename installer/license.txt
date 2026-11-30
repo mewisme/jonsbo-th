@@ -285,7 +285,7 @@ them. Full texts are installed next to the program.
 
 3.2 Slint GUI toolkit (jonsbo-th-gui.exe)
     Used under the Slint Royalty-free Desktop license, which requires the attribution
-    "Made with Slint" (shown in the Diagnostics tab). See
+    "Made with Slint" (shown on the download page of this project). See
     https://slint.dev/terms-and-conditions. Installed as
     LICENSE-Slint-Royalty-free-2.0.md. Applies to the Slint crates: slint, slint-macros,
     i-slint-core, i-slint-core-macros, i-slint-common, i-slint-compiler,
