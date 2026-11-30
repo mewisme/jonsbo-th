@@ -11,4 +11,4 @@ Temperature: PawnIO signed driver with the IntelMSR module through raw IOCTLs. P
 
 Policy: no fabricated readings. With no fresh sample (older than 3x sample interval) the service stops transmitting. Display values saturate at 99.
 
-No privileged operations over IPC; the GUI elevates `jonsbo_th.exe` through UAC.
+No privileged operations over IPC. `jonsbo_th_config.exe` carries a `requireAdministrator` manifest (UAC prompt at launch) and starts, stops and reconfigures the service through `jonsbo_th.exe`.
