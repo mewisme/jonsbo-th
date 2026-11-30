@@ -23,6 +23,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\jonsbo_th_config.exe
+SetupIconFile=..\assets\logo\icon.ico
 LicenseFile=..\LICENSE
 
 [Files]
