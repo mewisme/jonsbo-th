@@ -1,0 +1,20 @@
+JONSBO TH - THIRD-PARTY NOTICES
+================================
+
+This product includes the open-source components listed below. Each component is
+licensed by its authors under the terms shown; the Jonsbo TH license does not replace them.
+The Slint GUI toolkit is used under the Slint Royalty-free Desktop license
+(https://slint.dev/terms-and-conditions) with the attribution "Made with Slint".
+
+Licenses used: {{#each overview}}{{{name}}} ({{count}}){{#unless @last}}, {{/unless}}{{/each}}
+
+{{#each licenses}}
+--------------------------------------------------------------------------------
+{{{name}}}
+--------------------------------------------------------------------------------
+Used by:
+{{#each used_by}}  - {{crate.name}} {{crate.version}}{{#if crate.repository}} ({{crate.repository}}){{/if}}
+{{/each}}
+{{{text}}}
+
+{{/each}}

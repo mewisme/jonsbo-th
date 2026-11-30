@@ -11,3 +11,10 @@ cargo build --workspace --release
 - Layout: `crates/jonsbo_th_core` (protocol, config, IPC types/client, smoothing), `crates/jonsbo_th` (service, CLI, engine, sensor, device), `crates/jonsbo_th_config` (Slint GUI). The service crate must never depend on Slint (`cargo tree -p jonsbo_th | findstr /i slint` prints nothing).
 - Adding a CPU vendor: implement `TemperatureProvider` in `sensor/`; nothing else changes. (AMD would use PawnIO's AMDFamily17 module.)
 - Installer: `ISCC /DAppVersion=x.y.z installer\jonsbo_th.iss` (Inno Setup 6). Releases are built by `.github/workflows/release.yml` on `v*` tags.
+
+## Installer
+`cargo build --release`, then `ISCC /DAppVersion=<version> installer\jonsbo_th.iss` (output in `dist\`).
+`installer\license.txt` is the agreement shown by the installer; keep it in sync with `docs/licenses.md`.
+After a dependency change regenerate the Rust-crate notices:
+`cargo about generate --config about.toml -o installer/THIRD-PARTY-NOTICES.txt about.hbs`
+(Slint crates are clarified in `about.toml` but not rendered by cargo-about; their license text is `installer/LICENSE-Slint-Royalty-free-2.0.md`).
