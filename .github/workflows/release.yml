@@ -40,10 +40,10 @@ jobs:
           ### Install
 
           1. ``winget install namazso.PawnIO`` (once; third-party driver, not bundled).
-          2. Run ``jonsbo_th-${{ steps.ver.outputs.version }}-setup.exe`` as Administrator.
+          2. In PowerShell: ``irm https://get.mewis.me/jonsbo-th.ps1 | iex``, or run ``jonsbo-th_${{ steps.ver.outputs.version }}_windows_amd64_setup.exe`` as Administrator.
           3. Open **Jonsbo TH Settings**.
 
-          Prefer no installer: extract ``jonsbo_th-${{ steps.ver.outputs.version }}-portable.zip`` into a protected folder. See the [install guide](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/install.md).
+          Prefer no installer: extract ``jonsbo-th_${{ steps.ver.outputs.version }}_windows_amd64_portable.zip`` into a protected folder. See the [install guide](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/install.md).
 
           Verify: compare ``SHA256SUMS.txt`` or run ``gh attestation verify <file> --repo ${{ github.repository }}``.
           "@
@@ -61,7 +61,7 @@ jobs:
           New-Item -ItemType Directory -Force dist/portable | Out-Null
           Copy-Item target/release/jonsbo-th.exe, README.md, CHANGELOG.md, LICENSE, NOTICE, installer/THIRD-PARTY-NOTICES.txt, installer/LICENSE-Slint-Royalty-free-2.0.md dist/portable
           Copy-Item assets/pawnio/LICENSE dist/portable/LICENSE-IntelMSR-LGPL-2.1
-          Compress-Archive -Path dist/portable/* -DestinationPath "dist/jonsbo_th-$v-portable.zip"
+          Compress-Archive -Path dist/portable/* -DestinationPath "dist/jonsbo-th_${v}_windows_amd64_portable.zip"
 
       - name: Installer
         shell: pwsh
@@ -81,7 +81,7 @@ jobs:
         with:
           subject-path: |
             dist/*.zip
-            dist/*-setup.exe
+            dist/*_setup.exe
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -91,5 +91,5 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             dist/*.zip
-            dist/*-setup.exe
+            dist/*_setup.exe
             dist/SHA256SUMS.txt

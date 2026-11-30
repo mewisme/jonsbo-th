@@ -65,10 +65,16 @@ The official app is heavy for what it does. Jonsbo TH is one small tray app that
    winget install namazso.PawnIO
    ```
 
-2. Download `jonsbo_th-<version>-setup.exe` from the [latest release](https://github.com/mewisme/jonsbo-th/releases/latest) and run it as Administrator.
+2. Install Jonsbo TH. One line in PowerShell (downloads the latest release, verifies its SHA-256 and installs silently; Windows asks for administrator approval):
+
+   ```powershell
+   irm https://get.mewis.me/jonsbo-th.ps1 | iex
+   ```
+
+   Or download `jonsbo-th_<version>_windows_amd64_setup.exe` from the [latest release](https://github.com/mewisme/jonsbo-th/releases/latest) and run it as Administrator.
 3. Open **Jonsbo TH Settings** from the Start menu (or tick *Open Jonsbo TH in the tray now*). The status line should read **Working**.
 
-The installer puts `jonsbo-th.exe` in `C:\Program Files\JonsboTH` and, by default, registers a sign-in task that opens it in the tray. Prefer no installer? See [portable / from source](docs/install.md#portable-zip).
+The installer puts `jonsbo-th.exe` in `C:\Program Files\JonsboTH` and, by default, registers a sign-in task that opens it in the tray. Prefer no installer? See [portable / from source](docs/install.md#portable-zip). Windows only: there is no macOS or Linux build, so there is no `install.sh`.
 
 > [!NOTE]
 > PawnIO is a third-party signed driver. It is deliberately **not** bundled, installed silently, or removed by this project.
@@ -78,8 +84,8 @@ The installer puts `jonsbo-th.exe` in `C:\Program Files\JonsboTH` and, by defaul
 Each release ships `SHA256SUMS.txt` and a build-provenance attestation.
 
 ```powershell
-(Get-FileHash .\jonsbo_th-<version>-setup.exe -Algorithm SHA256).Hash.ToLower()
-gh attestation verify .\jonsbo_th-<version>-setup.exe --repo mewisme/jonsbo-th
+(Get-FileHash .\jonsbo-th_<version>_windows_amd64_setup.exe -Algorithm SHA256).Hash.ToLower()
+gh attestation verify .\jonsbo-th_<version>_windows_amd64_setup.exe --repo mewisme/jonsbo-th
 ```
 
 ## How it works
