@@ -109,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn default_is_the_temperature_so_old_configs_keep_working() {
+    fn default_is_the_temperature() {
         assert_eq!(SourceKind::default(), SourceKind::CpuTemp);
     }
 

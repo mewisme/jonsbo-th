@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{Read, Write};
 
 pub const PIPE_NAME: &str = r"\\.\pipe\JonsboTH";
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_FRAME: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

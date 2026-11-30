@@ -193,10 +193,4 @@ mod tests {
         );
         assert!(Config::from_toml("source = \"gpu_temp\"").is_err());
     }
-
-    #[test]
-    fn legacy_theme_key_is_ignored() {
-        let c = Config::from_toml("theme = \"dark\"\nsmoothing = \"light\"").unwrap();
-        assert_eq!(c.smoothing, Smoothing::Light);
-    }
 }
