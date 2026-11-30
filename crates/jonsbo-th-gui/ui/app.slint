@@ -1,368 +1,165 @@
-import { TabWidget, Button, SpinBox, ComboBox, Switch, CheckBox, Palette, ScrollView } from "std-widgets.slint";
+import { Switch, Palette } from "std-widgets.slint";
+import { AppState, Tone } from "state.slint";
+import { StatusPill, Segmented, SettingRow, LinkButton } from "components.slint";
+import { Gauge, Sparkline } from "gauge.slint";
+import { DriverSetup, ProblemCard, DetailsPanel } from "panels.slint";
 
-component Field inherits HorizontalLayout {
-    in property <string> label;
-    in property <string> value;
-    spacing: 12px;
-    Text {
-        text: root.label;
-        color: Palette.foreground;
-        opacity: 0.7;
-        min-width: 130px;
-        vertical-alignment: top;
-    }
-    Text {
-        text: root.value;
-        wrap: word-wrap;
-        color: Palette.foreground;
-        horizontal-stretch: 1;
-    }
-}
+export { AppState }
 
 export component AppWindow inherits Window {
     title: "Jonsbo TH";
     icon: @image-url("../../../assets/logo/icon-256.png");
-    min-width: 520px;
-    min-height: 460px;
-    preferred-width: 580px;
-    preferred-height: 500px;
+    min-width: 420px;
+    max-width: 420px;
+    min-height: 560px;
+    preferred-height: 640px;
 
-    // "loading" | "offline" | "ok"
-    in property <string> state: "loading";
-    in property <string> banner;
-    in property <string> banner-hint;
-    in property <string> model: "--";
-    in property <string> connection: "--";
-    in property <string> temperature: "--";
-    in property <string> sensor: "--";
-    in property <string> sensor-status: "--";
-    in property <string> last-update: "--";
-    in property <string> service-state: "--";
-    in property <string> usb-ids: "--";
-    in property <string> product: "--";
-    in property <string> device-path: "--";
-    in property <string> last-error: "none";
-    in property <string> version-text;
-    in property <string> apply-error;
-    in-out property <int> sample-ms: 1000;
-    in-out property <int> transmit-ms: 200;
-    in-out property <int> smoothing-index: 0;
-    in-out property <int> theme-index: 0;
-    in-out property <bool> autostart: false;
-    in property <bool> driver-missing: false;
-    in property <string> driver-command: "winget install namazso.PawnIO";
-    in property <string> copy-status;
-    in-out property <bool> license-accepted: false;
-    in-out property <bool> setup-dismissed: false;
-    property <bool> show-setup: root.driver-missing && !root.setup-dismissed;
+    property <int> theme: AppState.theme-index;
+    property <bool> show-gauge: AppState.phase == "loading" || AppState.phase == "working" || AppState.phase == "waiting";
+    property <bool> show-problem: AppState.phase == "waiting" || AppState.phase == "sensor" || AppState.phase == "stopped" || AppState.phase == "error";
 
-    callback apply();
-    callback autostart-toggled(bool);
-    callback reconnect();
-    callback restart-service();
-    callback start-service();
-    callback open-logs();
-    callback copy-driver-command();
-    callback open-driver-site();
-
-    changed theme-index => {
-        Palette.color-scheme = root.theme-index == 1 ? ColorScheme.light : root.theme-index == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    function apply-theme() {
+        Palette.color-scheme = root.theme == 1 ? ColorScheme.light : root.theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
     }
+    init => { root.apply-theme(); }
+    changed theme => { root.apply-theme(); }
 
     VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
+        padding: 20px;
+        spacing: 16px;
 
-        if root.state == "offline": Rectangle {
-            border-width: 1px;
-            border-color: #c42b1c;
-            border-radius: 4px;
-            background: Palette.alternate-background;
-            accessible-role: groupbox;
-            accessible-label: root.banner;
-            HorizontalLayout {
-                padding: 10px;
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    Text {
-                        text: root.banner;
-                        font-weight: 600;
-                        color: Palette.foreground;
-                        wrap: word-wrap;
-                    }
-                    Text {
-                        text: root.banner-hint;
-                        color: Palette.foreground;
-                        opacity: 0.8;
-                        wrap: word-wrap;
-                    }
-                }
-                Button {
-                    text: "Start service";
-                    accessible-label: "Start the Jonsbo TH service";
-                    clicked => { root.start-service(); }
-                }
+        // Header: one sentence that says whether everything is fine.
+        HorizontalLayout {
+            spacing: 12px;
+            StatusPill {
+                text: AppState.pill;
+                tone: Tone.of(AppState.tone);
             }
-        }
-
-        TabWidget {
-            vertical-stretch: 1;
-            Tab {
-                title: "Device";
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 12px;
-                    alignment: start;
-                    Text {
-                        text: root.temperature;
-                        font-size: 44px;
-                        font-weight: 600;
-                        color: Palette.foreground;
-                        accessible-role: text;
-                        accessible-label: "CPU package temperature " + root.temperature;
-                    }
-                    Text {
-                        text: "CPU Package";
-                        color: Palette.foreground;
-                        opacity: 0.7;
-                    }
-                    Field { label: "Display"; value: root.model; }
-                    Field { label: "Connection"; value: root.connection; }
-                    Field { label: "Sensor"; value: root.sensor; }
-                    Field { label: "Sensor status"; value: root.sensor-status; }
-                    Field { label: "Last update"; value: root.last-update; }
-                }
-            }
-            Tab {
-                title: "Settings";
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 12px;
-                    alignment: start;
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            text: "Sensor read interval (ms)";
-                            vertical-alignment: center;
-                            min-width: 190px;
-                            color: Palette.foreground;
-                        }
-                        SpinBox {
-                            minimum: 500;
-                            maximum: 5000;
-                            step-size: 100;
-                            value <=> root.sample-ms;
-                            enabled: root.state == "ok";
-                            accessible-label: "Sensor read interval in milliseconds";
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            text: "Display update interval (ms)";
-                            vertical-alignment: center;
-                            min-width: 190px;
-                            color: Palette.foreground;
-                        }
-                        SpinBox {
-                            minimum: 200;
-                            maximum: 250;
-                            step-size: 50;
-                            value <=> root.transmit-ms;
-                            enabled: root.state == "ok";
-                            accessible-label: "Display update interval in milliseconds";
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            text: "Temperature smoothing";
-                            vertical-alignment: center;
-                            min-width: 190px;
-                            color: Palette.foreground;
-                        }
-                        ComboBox {
-                            model: ["Off", "Light", "Medium"];
-                            current-index <=> root.smoothing-index;
-                            enabled: root.state == "ok";
-                            accessible-label: "Temperature smoothing";
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            text: "Theme";
-                            vertical-alignment: center;
-                            min-width: 190px;
-                            color: Palette.foreground;
-                        }
-                        ComboBox {
-                            model: ["System", "Light", "Dark"];
-                            current-index <=> root.theme-index;
-                            accessible-label: "Application theme";
-                        }
-                    }
-                    Switch {
-                        text: "Start service automatically with Windows";
-                        checked <=> root.autostart;
-                        enabled: root.state == "ok";
-                        accessible-label: "Start service automatically with Windows";
-                        toggled => { root.autostart-toggled(self.checked); }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        alignment: start;
-                        Button {
-                            text: "Apply";
-                            primary: true;
-                            enabled: root.state == "ok";
-                            accessible-label: "Apply settings";
-                            clicked => { root.apply(); }
-                        }
-                        Text {
-                            text: root.apply-error;
-                            color: #c42b1c;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
-                            horizontal-stretch: 1;
-                        }
-                    }
-                }
-            }
-            Tab {
-                title: "Diagnostics";
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 10px;
-                    alignment: start;
-                    Field { label: "Service"; value: root.service-state; }
-                    Field { label: "Device IDs"; value: root.usb-ids; }
-                    Field { label: "Product string"; value: root.product; }
-                    Field { label: "Device path"; value: root.device-path; }
-                    Field { label: "Sensor backend"; value: root.sensor; }
-                    Field { label: "Last error"; value: root.last-error; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        Button {
-                            text: "Reconnect device";
-                            enabled: root.state == "ok";
-                            accessible-label: "Reconnect the display and sensor";
-                            clicked => { root.reconnect(); }
-                        }
-                        Button {
-                            text: "Restart service";
-                            accessible-label: "Restart the service (administrator approval required)";
-                            clicked => { root.restart-service(); }
-                        }
-                        Button {
-                            text: "Open log folder";
-                            accessible-label: "Open the log folder";
-                            clicked => { root.open-logs(); }
-                        }
-                    }
-                    Text {
-                        text: root.version-text + " - Made with Slint";
-                        color: Palette.foreground;
-                        opacity: 0.6;
-                    }
-                }
-            }
-        }
-    }
-
-    // First-run page shown while the PawnIO driver is not installed. Closes by itself
-    // once the driver appears.
-    if root.show-setup: Rectangle {
-        width: 100%;
-        height: 100%;
-        background: Palette.background;
-        accessible-role: groupbox;
-        accessible-label: "PawnIO driver setup";
-        VerticalLayout {
-            padding: 24px;
-            spacing: 14px;
-            alignment: start;
+            Rectangle { horizontal-stretch: 1; }
             Text {
-                text: "PawnIO driver required";
-                font-size: 22px;
-                font-weight: 600;
-                color: Palette.foreground;
-            }
-            Text {
-                text: "Jonsbo TH reads the CPU temperature through the signed third-party PawnIO driver. It is not bundled with this app. Install it with either option below; this page closes automatically once the driver is detected.";
-                color: Palette.foreground;
-                opacity: 0.8;
-                wrap: word-wrap;
-            }
-            CheckBox {
-                text: "I have read the PawnIO license and terms at pawnio.eu and accept installing this driver.";
-                checked <=> root.license-accepted;
-                accessible-label: "Accept the PawnIO license";
-            }
-            Text {
-                text: "Option 1: winget";
-                font-weight: 600;
-                color: Palette.foreground;
-            }
-            Rectangle {
-                border-width: 1px;
-                border-color: Palette.border;
-                border-radius: 4px;
-                background: Palette.alternate-background;
-                HorizontalLayout {
-                    padding: 10px;
-                    spacing: 12px;
-                    Text {
-                        text: root.driver-command;
-                        font-family: "Consolas";
-                        color: Palette.foreground;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    Button {
-                        text: "Copy command";
-                        primary: true;
-                        enabled: root.license-accepted;
-                        accessible-label: "Copy the winget install command";
-                        clicked => { root.copy-driver-command(); }
-                    }
-                }
-            }
-            Text {
-                text: "Paste it into a terminal (Windows Terminal or PowerShell).";
+                text: AppState.device-label;
                 color: Palette.foreground;
                 opacity: 0.7;
+                font-size: 13px;
+                vertical-alignment: center;
             }
-            Text {
-                text: "Option 2: download";
-                font-weight: 600;
-                color: Palette.foreground;
+        }
+
+        if AppState.details-open: DetailsPanel {
+            vertical-stretch: 1;
+        }
+
+        if !AppState.details-open: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 14px;
+            alignment: start;
+
+            if AppState.phase == "driver": DriverSetup { }
+
+            if root.show-gauge: VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    alignment: center;
+                    Gauge { }
+                }
+                if AppState.display-text != "": Text {
+                    text: AppState.display-text;
+                    color: Palette.foreground;
+                    opacity: 0.7;
+                    horizontal-alignment: center;
+                }
             }
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: start;
-                Button {
-                    text: "Open pawnio.eu";
-                    enabled: root.license-accepted;
-                    accessible-label: "Open the PawnIO download page";
-                    clicked => { root.open-driver-site(); }
+
+            if AppState.phase == "working" && AppState.chart-commands != "": Rectangle {
+                height: 80px;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 8px;
+                background: Palette.alternate-background;
+                Text {
+                    x: 12px;
+                    y: 6px;
+                    text: "last 5 minutes";
+                    font-size: 11px;
+                    color: Palette.foreground;
+                    opacity: 0.6;
                 }
                 Text {
-                    text: root.copy-status;
+                    x: parent.width - self.width - 12px;
+                    y: 6px;
+                    text: AppState.chart-range;
+                    font-size: 11px;
                     color: Palette.foreground;
-                    opacity: 0.8;
-                    vertical-alignment: center;
+                    opacity: 0.6;
+                }
+                Sparkline {
+                    x: 3px;
+                    y: 26px;
                 }
             }
-            HorizontalLayout {
-                alignment: end;
-                Button {
-                    text: "Continue without driver";
-                    accessible-label: "Skip driver setup for now";
-                    clicked => { root.setup-dismissed = true; }
+
+            if root.show-problem: ProblemCard { }
+
+            // Settings: three choices, saved as soon as they change.
+            VerticalLayout {
+                spacing: 12px;
+                Text {
+                    text: "SETTINGS";
+                    font-size: 11px;
+                    color: Palette.foreground;
+                    opacity: 0.6;
                 }
+                SettingRow {
+                    label: "Smoothing";
+                    enabled: AppState.reachable;
+                    Segmented {
+                        label: "Smoothing";
+                        model: ["Off", "Light", "Medium"];
+                        enabled: AppState.reachable;
+                        current-index <=> AppState.smoothing-index;
+                        selected(i) => { AppState.smoothing-changed(i); }
+                    }
+                }
+                SettingRow {
+                    label: "Start with Windows";
+                    enabled: AppState.reachable;
+                    Switch {
+                        checked <=> AppState.autostart;
+                        enabled: AppState.reachable;
+                        accessible-label: "Start the service automatically with Windows";
+                        toggled => { AppState.autostart-toggled(self.checked); }
+                    }
+                }
+                SettingRow {
+                    label: "Theme";
+                    Segmented {
+                        label: "Theme";
+                        model: ["System", "Light", "Dark"];
+                        current-index <=> AppState.theme-index;
+                        selected(i) => { AppState.theme-changed(i); }
+                    }
+                }
+            }
+        }
+
+        // Footer
+        Rectangle {
+            height: 1px;
+            background: Palette.border;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            LinkButton {
+                text: AppState.details-open ? "< Back" : "Details >";
+                clicked => { AppState.details-open = !AppState.details-open; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: AppState.version-text + " \u{b7} Made with Slint";
+                color: Palette.foreground;
+                opacity: 0.6;
+                font-size: 12px;
+                vertical-alignment: center;
             }
         }
     }

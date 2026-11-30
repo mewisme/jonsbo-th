@@ -1,0 +1,74 @@
+import { Palette } from "std-widgets.slint";
+
+// Everything the window shows and every action it can trigger. Rust fills the `in`
+// properties from the view model (view.rs) and handles the callbacks.
+export global AppState {
+    // Status
+    in property <string> phase: "loading"; // loading | working | waiting | sensor | driver | stopped | error
+    in property <string> pill: "Connecting...";
+    in property <int> tone: 3; // 0 ok, 1 warning, 2 error, 3 neutral
+    in property <bool> reachable: false;
+    in property <string> device-label: "No display";
+
+    // Gauge
+    in property <string> temp-text: "--";
+    in property <int> band: 3; // 0 normal, 1 warm, 2 hot, 3 inactive
+    in property <string> gauge-track;
+    in property <string> gauge-value;
+    in property <string> display-text;
+    in property <string> updated-text;
+
+    // History
+    in property <string> chart-commands;
+    in property <string> chart-range;
+
+    // Problem card
+    in property <string> problem-title;
+    in property <string> problem-body;
+    in property <string> problem-steps;
+
+    // Details
+    in property <string> service-state: "--";
+    in property <string> sensor: "--";
+    in property <string> usb-ids: "--";
+    in property <string> product: "--";
+    in property <string> device-path: "--";
+    in property <string> last-error: "none";
+    in property <string> version-text;
+    in property <string> notice;
+    in property <string> diagnostics;
+
+    // Driver setup
+    in property <string> driver-command: "winget install namazso.PawnIO";
+    in-out property <bool> license-accepted: false;
+
+    // Settings and navigation
+    in-out property <int> smoothing-index: 0;
+    in-out property <int> theme-index: 0;
+    in-out property <bool> autostart: false;
+    in-out property <bool> details-open: false;
+
+    callback smoothing-changed(int);
+    callback theme-changed(int);
+    callback autostart-toggled(bool);
+    callback start-service();
+    callback restart-service();
+    callback reconnect();
+    callback open-logs();
+    callback copy-diagnostics();
+    callback copy-driver-command();
+    callback open-driver-site();
+}
+
+// Status colours: mid-tones that stay readable on both the light and the dark background.
+export global Tone {
+    out property <color> ok: #2ea043;
+    out property <color> warn: #d29922;
+    out property <color> bad: #e5484d;
+    out property <color> idle: #8a8a8a;
+
+    // 0 ok, 1 warning/warm, 2 error/hot, anything else neutral.
+    public pure function of(index: int) -> color {
+        index == 0 ? root.ok : index == 1 ? root.warn : index == 2 ? root.bad : root.idle
+    }
+}

@@ -2322,8 +2322,11 @@ name = "jonsbo-th-gui"
 version = "0.1.0"
 dependencies = [
  "jonsbo-th-core",
+ "serde",
  "slint",
  "slint-build",
+ "tempfile",
+ "toml",
  "windows",
  "winresource",
 ]

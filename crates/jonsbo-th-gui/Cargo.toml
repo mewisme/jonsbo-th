@@ -12,9 +12,14 @@ path = "src/main.rs"
 
 [dependencies]
 jonsbo-th-core = { version = "0.1.0", path = "../jonsbo-th-core" }
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.2"
 slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "renderer-software", "accessibility", "compat-1-2"] }
 windows = { version = "0.62.2", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_Registry"] }
 
 [build-dependencies]
 slint-build = "1.19"
 winresource = "0.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"

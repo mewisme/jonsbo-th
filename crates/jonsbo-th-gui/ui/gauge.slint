@@ -1,0 +1,69 @@
+import { Palette } from "std-widgets.slint";
+import { AppState, Tone } from "state.slint";
+
+// 270-degree temperature ring with the reading in the middle. The arc geometry comes
+// from chart.rs (viewbox 200x200).
+export component Gauge inherits Rectangle {
+    width: 200px;
+    height: 200px;
+    Path {
+        x: 0px;
+        y: 0px;
+        width: 200px;
+        height: 200px;
+        viewbox-width: 200;
+        viewbox-height: 200;
+        commands: AppState.gauge-track;
+        stroke: Palette.border;
+        stroke-width: 14px;
+        stroke-line-cap: round;
+    }
+    if AppState.gauge-value != "": Path {
+        x: 0px;
+        y: 0px;
+        width: 200px;
+        height: 200px;
+        viewbox-width: 200;
+        viewbox-height: 200;
+        commands: AppState.gauge-value;
+        stroke: Tone.of(AppState.band);
+        stroke-width: 14px;
+        stroke-line-cap: round;
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: AppState.temp-text == "--" ? "--" : AppState.temp-text + "\u{b0}C";
+            font-size: 44px;
+            font-weight: 600;
+            color: Palette.foreground;
+            horizontal-alignment: center;
+            accessible-label: "CPU package temperature " + (AppState.temp-text == "--" ? "unavailable" : AppState.temp-text + " degrees Celsius");
+        }
+        Text {
+            text: "CPU Package";
+            color: Palette.foreground;
+            opacity: 0.7;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+// Recent temperature history; the polyline comes from chart.rs (viewbox 372x48).
+export component Sparkline inherits Rectangle {
+    width: 372px;
+    height: 48px;
+    Path {
+        x: 0px;
+        y: 0px;
+        width: 372px;
+        height: 48px;
+        viewbox-width: 372;
+        viewbox-height: 48;
+        commands: AppState.chart-commands;
+        stroke: Palette.accent-background;
+        stroke-width: 2px;
+        stroke-line-join: round;
+    }
+}

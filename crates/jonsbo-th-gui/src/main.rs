@@ -1,29 +1,37 @@
-//! Jonsbo TH configuration GUI. Talks to the service over the named pipe; closing the
-//! window exits this process only. The service is never touched except through UAC-elevated CLI calls.
+//! Jonsbo TH GUI: a single status window. Talks to the service over the named pipe; closing
+//! the window exits this process only. The process runs elevated so it can start, stop and
+//! reconfigure the service through `jonsbo-th-service.exe`.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod chart;
 mod driver;
+mod settings;
 mod view;
 
-use jonsbo_th_core::config::{Config, Theme};
-use jonsbo_th_core::ipc::{self, IpcError, Request, Response};
+use jonsbo_th_core::config::Config;
+use jonsbo_th_core::ipc::{self, IpcError, Request, Response, RuntimeStatus};
 use jonsbo_th_core::smoothing::Smoothing;
+use settings::Theme;
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use view::StatusView;
+use view::{Phase, StatusView};
 use windows::Win32::UI::Shell::{IsUserAnAdmin, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, w};
 
 slint::include_modules!();
 
+/// How long a toggled autostart switch ignores the (stale) value reported by the service.
+const AUTOSTART_HOLD: Duration = Duration::from_secs(4);
+const NOTICE_TIMEOUT: Duration = Duration::from_secs(3);
+
 enum Job {
-    Poll { load_config: bool },
-    Apply(Config),
+    Poll,
+    SetSmoothing(Smoothing),
     Reconnect,
 }
 
@@ -33,58 +41,70 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-fn apply_view(ui: &AppWindow, v: &StatusView) {
-    ui.set_state(v.state.into());
-    ui.set_banner(v.banner.as_str().into());
-    ui.set_banner_hint(v.banner_hint.as_str().into());
-    ui.set_model(v.model.as_str().into());
-    ui.set_connection(v.connection.as_str().into());
-    ui.set_temperature(v.temperature.as_str().into());
-    ui.set_sensor(v.sensor.as_str().into());
-    ui.set_sensor_status(v.sensor_status.as_str().into());
-    ui.set_last_update(v.last_update.as_str().into());
-    ui.set_service_state(v.service_state.as_str().into());
-    ui.set_usb_ids(v.usb_ids.as_str().into());
-    ui.set_product(v.product.as_str().into());
-    ui.set_device_path(v.device_path.as_str().into());
-    ui.set_last_error(v.last_error.as_str().into());
-    ui.set_autostart(v.autostart);
-}
-
-fn apply_config(ui: &AppWindow, c: &Config) {
-    ui.set_sample_ms(c.sample_ms as i32);
-    ui.set_transmit_ms(c.transmit_ms as i32);
-    ui.set_smoothing_index(match c.smoothing {
+fn smoothing_index(s: Smoothing) -> i32 {
+    match s {
         Smoothing::Off => 0,
         Smoothing::Light => 1,
         Smoothing::Medium => 2,
-    });
-    ui.set_theme_index(match c.theme {
-        Theme::System => 0,
-        Theme::Light => 1,
-        Theme::Dark => 2,
-    });
-}
-
-fn config_from_ui(ui: &AppWindow) -> Config {
-    Config {
-        sample_ms: ui.get_sample_ms().max(0) as u32,
-        transmit_ms: ui.get_transmit_ms().max(0) as u32,
-        smoothing: match ui.get_smoothing_index() {
-            1 => Smoothing::Light,
-            2 => Smoothing::Medium,
-            _ => Smoothing::Off,
-        },
-        theme: match ui.get_theme_index() {
-            1 => Theme::Light,
-            2 => Theme::Dark,
-            _ => Theme::System,
-        },
-        ..Config::default()
     }
 }
 
-/// Runs `jonsbo-th-service.exe <args>` elevated through UAC. Does not wait.
+fn smoothing_from_index(i: i32) -> Smoothing {
+    match i {
+        1 => Smoothing::Light,
+        2 => Smoothing::Medium,
+        _ => Smoothing::Off,
+    }
+}
+
+fn apply_view(
+    ui: &AppWindow,
+    v: &StatusView,
+    spark: Option<&chart::Sparkline>,
+    keep_autostart: bool,
+) {
+    let s = ui.global::<AppState>();
+    s.set_phase(v.phase.id().into());
+    s.set_pill(v.phase.pill().into());
+    s.set_tone(v.tone);
+    s.set_reachable(v.reachable);
+    s.set_device_label(v.device_label.as_str().into());
+    s.set_temp_text(v.temp_text.as_str().into());
+    s.set_band(v.band);
+    s.set_gauge_value(chart::gauge_arc(v.gauge_fraction).into());
+    s.set_display_text(v.display_text.as_str().into());
+    s.set_updated_text(v.updated_text.as_str().into());
+    s.set_chart_commands(spark.map_or_else(SharedString::new, |p| p.commands.as_str().into()));
+    s.set_chart_range(spark.map_or_else(SharedString::new, |p| p.range.as_str().into()));
+    s.set_problem_title(v.problem_title.as_str().into());
+    s.set_problem_body(v.problem_body.as_str().into());
+    s.set_problem_steps(v.problem_steps.as_str().into());
+    s.set_service_state(v.service_state.as_str().into());
+    s.set_sensor(v.sensor.as_str().into());
+    s.set_usb_ids(v.usb_ids.as_str().into());
+    s.set_product(v.product.as_str().into());
+    s.set_device_path(v.device_path.as_str().into());
+    s.set_last_error(v.last_error.as_str().into());
+    s.set_diagnostics(v.diagnostics.as_str().into());
+    if !keep_autostart {
+        s.set_autostart(v.autostart);
+    }
+}
+
+/// Shows `text` in the notice line and clears it after a few seconds.
+fn notify(ui: &slint::Weak<AppWindow>, text: impl Into<SharedString>) {
+    let Some(ui) = ui.upgrade() else { return };
+    ui.global::<AppState>().set_notice(text.into());
+    let weak = ui.as_weak();
+    Timer::single_shot(NOTICE_TIMEOUT, move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<AppState>().set_notice(SharedString::new());
+        }
+    });
+}
+
+/// Runs `jonsbo-th-service.exe <args>` elevated. This process is already elevated, so Windows
+/// does not prompt again. Does not wait.
 fn run_elevated(args: &str) -> Result<(), String> {
     let exe = std::env::current_exe()
         .map_err(|e| e.to_string())?
@@ -128,63 +148,92 @@ fn open_logs() {
     }
 }
 
+fn status_of(reply: Result<Response, IpcError>) -> Result<RuntimeStatus, IpcError> {
+    match reply {
+        Ok(Response::Status(s)) => Ok(s),
+        Ok(other) => Err(IpcError::Protocol(format!("unexpected reply {other:?}"))),
+        Err(e) => Err(e),
+    }
+}
+
+/// Owns everything that talks to the service: polling, the cached config and the history.
 fn spawn_worker(
     ui: slint::Weak<AppWindow>,
     inflight: Arc<AtomicBool>,
-    config_loaded: Arc<AtomicBool>,
+    autostart_hold_until: Arc<AtomicU64>,
 ) -> SyncSender<Job> {
     let (tx, rx) = sync_channel::<Job>(8);
     std::thread::Builder::new()
         .name("ipc".into())
         .spawn(move || {
+            // The service's config as last read; the GUI only changes `smoothing` and sends
+            // the rest back untouched.
+            let mut config: Option<Config> = None;
+            let mut history = chart::History::default();
             for job in rx {
                 match job {
-                    Job::Poll { load_config } => {
-                        let st = ipc::request(&Request::GetStatus);
-                        let cfg = match (&st, load_config) {
-                            (Ok(Response::Status(_)), true) => {
-                                match ipc::request(&Request::GetConfig) {
-                                    Ok(Response::Config(c)) => Some(c),
-                                    _ => None,
+                    Job::Poll => {
+                        let status = status_of(ipc::request(&Request::GetStatus));
+                        let mut synced = None;
+                        match &status {
+                            Ok(_) if config.is_none() => {
+                                if let Ok(Response::Config(c)) = ipc::request(&Request::GetConfig) {
+                                    synced = Some(c.smoothing);
+                                    config = Some(c);
                                 }
                             }
-                            _ => None,
-                        };
-                        let (view, ok) = match st {
-                            Ok(Response::Status(s)) => (view::from_status(&s, now_ms()), true),
-                            Ok(other) => (
-                                view::from_error(&IpcError::Protocol(format!(
-                                    "unexpected reply {other:?}"
-                                ))),
-                                false,
-                            ),
-                            Err(e) => (view::from_error(&e), false),
-                        };
-                        if cfg.is_some() {
-                            config_loaded.store(true, Ordering::Relaxed);
+                            Ok(_) => {}
+                            Err(_) => config = None,
                         }
-                        if !ok {
-                            config_loaded.store(false, Ordering::Relaxed);
+                        let view = view::build(&status, driver::pawnio_installed(), now_ms());
+                        match (view.phase, view.temp_c) {
+                            (Phase::Working, Some(t)) => history.push(t),
+                            (Phase::Working | Phase::Loading | Phase::WaitingDisplay, _) => {}
+                            _ => history.clear(),
                         }
-                        let driver_missing = !driver::pawnio_installed();
+                        let spark = history.sparkline();
+                        let hold = autostart_hold_until.load(Ordering::Relaxed) > now_ms();
                         let _ = ui.upgrade_in_event_loop(move |ui| {
-                            ui.set_driver_missing(driver_missing);
-                            apply_view(&ui, &view);
-                            if let Some(c) = cfg {
-                                apply_config(&ui, &c);
+                            apply_view(&ui, &view, spark.as_ref(), hold);
+                            if let Some(s) = synced {
+                                ui.global::<AppState>()
+                                    .set_smoothing_index(smoothing_index(s));
                             }
                         });
                         inflight.store(false, Ordering::Release);
                     }
-                    Job::Apply(c) => {
-                        let msg = match ipc::request(&Request::SetConfig { config: c }) {
-                            Ok(Response::Ok) => String::new(),
-                            Ok(other) => format!("unexpected reply {other:?}"),
-                            Err(e) => e.to_string(),
+                    Job::SetSmoothing(s) => {
+                        let current = match config.clone() {
+                            Some(c) => Some(c),
+                            None => match ipc::request(&Request::GetConfig) {
+                                Ok(Response::Config(c)) => Some(c),
+                                _ => None,
+                            },
                         };
-                        let _ = ui.upgrade_in_event_loop(move |ui| {
-                            ui.set_apply_error(SharedString::from(msg))
-                        });
+                        let result = match current {
+                            Some(c) => {
+                                let next = Config { smoothing: s, ..c };
+                                match ipc::request(&Request::SetConfig {
+                                    config: next.clone(),
+                                }) {
+                                    Ok(Response::Ok) => {
+                                        config = Some(next);
+                                        Ok(())
+                                    }
+                                    Ok(other) => Err(format!("unexpected reply {other:?}")),
+                                    Err(e) => Err(e.to_string()),
+                                }
+                            }
+                            None => Err("cannot read the service configuration".into()),
+                        };
+                        if let Err(msg) = result {
+                            // Re-read on the next poll so the control shows the real value.
+                            config = None;
+                            let ui = ui.clone();
+                            let _ = ui.clone().upgrade_in_event_loop(move |_| {
+                                notify(&ui, format!("Could not save: {msg}"));
+                            });
+                        }
                     }
                     Job::Reconnect => {
                         let _ = ipc::request(&Request::Reconnect);
@@ -198,10 +247,13 @@ fn spawn_worker(
 
 /// The GUI always runs elevated so service control needs no further prompts. A non-elevated
 /// launch re-runs this executable through UAC and exits; declining UAC just exits.
-/// (Done at run time instead of a manifest so test executables stay runnable unelevated.)
+/// (Done at run time instead of a manifest so test executables stay runnable unelevated;
+/// `JONSBO_TH_GUI_NO_ELEVATE` skips it for development.)
 fn ensure_elevated() -> bool {
     // SAFETY: no arguments or pointers.
-    if unsafe { IsUserAnAdmin() }.as_bool() {
+    if std::env::var_os("JONSBO_TH_GUI_NO_ELEVATE").is_some()
+        || unsafe { IsUserAnAdmin() }.as_bool()
+    {
         return true;
     }
     if let Ok(exe) = std::env::current_exe() {
@@ -225,73 +277,90 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     let ui = AppWindow::new()?;
-    ui.set_version_text(format!("GUI v{}", env!("CARGO_PKG_VERSION")).into());
-    let inflight = Arc::new(AtomicBool::new(false));
-    let config_loaded = Arc::new(AtomicBool::new(false));
-    let tx = spawn_worker(ui.as_weak(), inflight.clone(), config_loaded.clone());
+    let state = ui.global::<AppState>();
+    state.set_version_text(format!("v{}", env!("CARGO_PKG_VERSION")).into());
+    state.set_gauge_track(chart::gauge_arc(1.0).into());
+    state.set_driver_command(driver::WINGET_COMMAND.into());
+    let mut prefs = settings::load();
+    state.set_theme_index(prefs.theme.index());
 
-    ui.on_apply({
-        let (tx, w) = (tx.clone(), ui.as_weak());
-        move || {
-            if let Some(ui) = w.upgrade() {
-                ui.set_apply_error("".into());
-                let _ = tx.try_send(Job::Apply(config_from_ui(&ui)));
+    let inflight = Arc::new(AtomicBool::new(false));
+    let hold = Arc::new(AtomicU64::new(0));
+    let tx = spawn_worker(ui.as_weak(), inflight.clone(), hold.clone());
+
+    state.on_smoothing_changed({
+        let tx = tx.clone();
+        move |i| {
+            let _ = tx.try_send(Job::SetSmoothing(smoothing_from_index(i)));
+        }
+    });
+    state.on_theme_changed({
+        let w = ui.as_weak();
+        move |i| {
+            prefs.theme = Theme::from_index(i);
+            if let Err(e) = settings::save(&prefs) {
+                notify(&w, format!("Could not save the theme: {e}"));
             }
         }
     });
-    ui.on_reconnect({
+    state.on_autostart_toggled({
+        let (w, hold) = (ui.as_weak(), hold.clone());
+        move |on| {
+            hold.store(
+                now_ms() + AUTOSTART_HOLD.as_millis() as u64,
+                Ordering::Relaxed,
+            );
+            if let Err(e) = run_elevated(if on { "autostart on" } else { "autostart off" }) {
+                hold.store(0, Ordering::Relaxed);
+                notify(&w, e);
+            }
+        }
+    });
+    state.on_start_service({
+        let w = ui.as_weak();
+        move || {
+            if let Err(e) = run_elevated("start") {
+                notify(&w, e);
+            }
+        }
+    });
+    state.on_restart_service({
+        let w = ui.as_weak();
+        move || match run_elevated("restart") {
+            Ok(()) => notify(&w, "Restarting the service..."),
+            Err(e) => notify(&w, e),
+        }
+    });
+    state.on_reconnect({
         let tx = tx.clone();
         move || {
             let _ = tx.try_send(Job::Reconnect);
         }
     });
-    let report = {
-        let w = ui.as_weak();
-        move |r: Result<(), String>| {
-            if let (Err(e), Some(ui)) = (r, w.upgrade()) {
-                ui.set_apply_error(e.into());
-            }
-        }
-    };
-    ui.on_autostart_toggled({
-        let report = report.clone();
-        move |on| {
-            report(run_elevated(if on {
-                "autostart on"
-            } else {
-                "autostart off"
-            }))
-        }
-    });
-    ui.on_restart_service({
-        let report = report.clone();
-        move || report(run_elevated("restart"))
-    });
-    ui.on_start_service(move || report(run_elevated("start")));
-    ui.on_open_logs(open_logs);
-    ui.on_copy_driver_command({
+    state.on_open_logs(open_logs);
+    state.on_copy_diagnostics({
         let w = ui.as_weak();
         move || {
-            if let Some(ui) = w.upgrade() {
-                let msg = match driver::copy_to_clipboard(driver::WINGET_COMMAND) {
-                    Ok(()) => "Copied.".to_owned(),
-                    Err(e) => e,
-                };
-                ui.set_copy_status(msg.into());
+            let Some(ui) = w.upgrade() else { return };
+            let text = ui.global::<AppState>().get_diagnostics();
+            match driver::copy_to_clipboard(&text) {
+                Ok(()) => notify(&w, "Diagnostics copied."),
+                Err(e) => notify(&w, e),
             }
         }
     });
-    ui.on_open_driver_site(|| driver::open_url(driver::SITE_URL));
+    state.on_copy_driver_command({
+        let w = ui.as_weak();
+        move || match driver::copy_to_clipboard(driver::WINGET_COMMAND) {
+            Ok(()) => notify(&w, "Copied."),
+            Err(e) => notify(&w, e),
+        }
+    });
+    state.on_open_driver_site(|| driver::open_url(driver::SITE_URL));
 
     let timer = Timer::default();
     let poll = move || {
-        if !inflight.swap(true, Ordering::AcqRel)
-            && tx
-                .try_send(Job::Poll {
-                    load_config: !config_loaded.load(Ordering::Relaxed),
-                })
-                .is_err()
-        {
+        if !inflight.swap(true, Ordering::AcqRel) && tx.try_send(Job::Poll).is_err() {
             inflight.store(false, Ordering::Release);
         }
     };

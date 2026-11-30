@@ -6,15 +6,6 @@ use std::path::Path;
 
 pub const CONFIG_VERSION: u32 = 1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum Theme {
-    #[default]
-    System,
-    Light,
-    Dark,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -22,7 +13,6 @@ pub struct Config {
     pub sample_ms: u32,
     pub transmit_ms: u32,
     pub smoothing: Smoothing,
-    pub theme: Theme,
 }
 
 impl Default for Config {
@@ -32,7 +22,6 @@ impl Default for Config {
             sample_ms: 1000,
             transmit_ms: 200,
             smoothing: Smoothing::Off,
-            theme: Theme::System,
         }
     }
 }
@@ -138,7 +127,6 @@ mod tests {
         let c2 = Config {
             transmit_ms: 250,
             smoothing: Smoothing::Light,
-            theme: Theme::Dark,
             ..c
         };
         c2.save(&p).unwrap();
@@ -190,5 +178,11 @@ mod tests {
         );
         assert!(Config::from_toml("sample_ms = 10").is_err());
         assert!(Config::from_toml("smoothing = \"x\"").is_err());
+    }
+
+    #[test]
+    fn legacy_theme_key_is_ignored() {
+        let c = Config::from_toml("theme = \"dark\"\nsmoothing = \"light\"").unwrap();
+        assert_eq!(c.smoothing, Smoothing::Light);
     }
 }

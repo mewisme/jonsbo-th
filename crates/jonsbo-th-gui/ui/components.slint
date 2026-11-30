@@ -1,0 +1,126 @@
+import { Palette } from "std-widgets.slint";
+import { AppState, Tone } from "state.slint";
+
+// Coloured dot plus a short status sentence.
+export component StatusPill inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> tone;
+    spacing: 8px;
+    alignment: start;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: root.tone;
+        }
+    }
+    Text {
+        text: root.text;
+        font-weight: 600;
+        font-size: 15px;
+        color: Palette.foreground;
+        vertical-alignment: center;
+        accessible-label: "Status: " + root.text;
+    }
+}
+
+// Small group of mutually exclusive options.
+export component Segmented inherits Rectangle {
+    in property <[string]> model;
+    in property <bool> enabled: true;
+    in property <string> label;
+    in-out property <int> current-index: 0;
+    callback selected(int);
+    width: 200px;
+    height: 32px;
+    border-width: 1px;
+    border-color: Palette.border;
+    border-radius: 6px;
+    background: Palette.control-background;
+    opacity: root.enabled ? 1 : 0.5;
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for item[i] in root.model: Rectangle {
+            border-radius: 4px;
+            background: i == root.current-index ? Palette.accent-background : transparent;
+            accessible-role: button;
+            accessible-label: root.label + ": " + item + (i == root.current-index ? " (selected)" : "");
+            accessible-action-default => { root.current-index = i; root.selected(i); }
+            Text {
+                text: item;
+                font-size: 13px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: i == root.current-index ? Palette.accent-foreground : Palette.control-foreground;
+            }
+            TouchArea {
+                enabled: root.enabled;
+                clicked => {
+                    root.current-index = i;
+                    root.selected(i);
+                }
+            }
+        }
+    }
+}
+
+// One line of the settings list: label on the left, control on the right.
+export component SettingRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> enabled: true;
+    spacing: 12px;
+    Text {
+        text: root.label;
+        color: Palette.foreground;
+        font-size: 14px;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        opacity: root.enabled ? 1 : 0.5;
+    }
+    @children
+}
+
+// Label and value pair in the details page.
+export component Field inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 12px;
+    Text {
+        text: root.label;
+        color: Palette.foreground;
+        opacity: 0.7;
+        min-width: 110px;
+        max-width: 110px;
+        vertical-alignment: top;
+    }
+    Text {
+        text: root.value;
+        wrap: word-wrap;
+        color: Palette.foreground;
+        horizontal-stretch: 1;
+    }
+}
+
+// Quiet text link (no frame).
+export component LinkButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    preferred-width: label.preferred-width;
+    min-height: 24px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        color: Palette.accent-background;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

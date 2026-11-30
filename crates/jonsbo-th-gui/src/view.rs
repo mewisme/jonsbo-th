@@ -1,24 +1,90 @@
-//! Pure mapping from service replies to display strings (unit-tested).
+//! Pure mapping from service replies (and driver presence) to what the window shows.
+//! Everything the UI needs is decided here so it can be unit-tested.
 
+use crate::chart;
 use jonsbo_th_core::ipc::{IpcError, RuntimeStatus};
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// The single state the window is in. It decides the status pill, the main panel and
+/// which settings are usable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// No answer yet, or a transient condition (service busy, first sensor read pending).
+    Loading,
+    Working,
+    WaitingDisplay,
+    SensorProblem,
+    DriverMissing,
+    ServiceStopped,
+    ServiceError,
+}
+
+impl Phase {
+    /// Identifier used by the UI.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Loading => "loading",
+            Self::Working => "working",
+            Self::WaitingDisplay => "waiting",
+            Self::SensorProblem => "sensor",
+            Self::DriverMissing => "driver",
+            Self::ServiceStopped => "stopped",
+            Self::ServiceError => "error",
+        }
+    }
+
+    pub fn pill(self) -> &'static str {
+        match self {
+            Self::Loading => "Connecting...",
+            Self::Working => "Working",
+            Self::WaitingDisplay => "Waiting for display",
+            Self::SensorProblem => "Sensor problem",
+            Self::DriverMissing => "Driver missing",
+            Self::ServiceStopped => "Service stopped",
+            Self::ServiceError => "Service error",
+        }
+    }
+}
+
+/// Colour tone of the status pill: 0 ok, 1 warning, 2 error, 3 neutral.
+fn tone(p: Phase) -> i32 {
+    match p {
+        Phase::Working => 0,
+        Phase::WaitingDisplay => 1,
+        Phase::SensorProblem
+        | Phase::DriverMissing
+        | Phase::ServiceStopped
+        | Phase::ServiceError => 2,
+        Phase::Loading => 3,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct StatusView {
-    pub state: &'static str, // "ok" | "offline"
-    pub banner: String,
-    pub banner_hint: String,
-    pub model: String,
-    pub connection: String,
-    pub temperature: String,
-    pub sensor: String,
-    pub sensor_status: String,
-    pub last_update: String,
+    pub phase: Phase,
+    pub tone: i32,
+    /// The service answered (settings that talk to it are usable).
+    pub reachable: bool,
+    pub device_label: String,
+    /// Big number without unit, `--` when there is no reading.
+    pub temp_text: String,
+    pub temp_c: Option<f32>,
+    pub gauge_fraction: f32,
+    /// Colour band of the gauge: 0 normal, 1 warm, 2 hot, 3 inactive.
+    pub band: i32,
+    pub display_text: String,
+    pub updated_text: String,
+    pub problem_title: String,
+    pub problem_body: String,
+    pub problem_steps: String,
     pub service_state: String,
+    pub sensor: String,
     pub usb_ids: String,
     pub product: String,
     pub device_path: String,
     pub last_error: String,
     pub autostart: bool,
+    /// Plain-ASCII report the user can paste into a bug report.
+    pub diagnostics: String,
 }
 
 /// Turns a raw sensor error into an actionable message.
@@ -50,85 +116,193 @@ fn age(ms: Option<u64>, now_ms: u64) -> String {
     }
 }
 
-pub fn from_status(s: &RuntimeStatus, now_ms: u64) -> StatusView {
+fn steps(items: &[&str]) -> String {
+    items
+        .iter()
+        .map(|s| format!("\u{2022} {s}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn ascii(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_ascii() { c } else { '?' })
+        .collect()
+}
+
+fn base(phase: Phase) -> StatusView {
     let dash = || "--".to_string();
-    let (model, ids, product, path) = match &s.device {
-        Some(d) => (
-            d.name.clone(),
-            format!("{:04X}:{:04X}", d.vid, d.pid),
-            d.product.clone().unwrap_or_else(dash),
-            d.path.clone(),
-        ),
-        None => ("Jonsbo TH-240/TH-360".into(), dash(), dash(), dash()),
+    StatusView {
+        phase,
+        tone: tone(phase),
+        reachable: false,
+        device_label: "No display".into(),
+        temp_text: dash(),
+        temp_c: None,
+        gauge_fraction: 0.0,
+        band: 3,
+        display_text: String::new(),
+        updated_text: dash(),
+        problem_title: String::new(),
+        problem_body: String::new(),
+        problem_steps: String::new(),
+        service_state: "Not reachable".into(),
+        sensor: dash(),
+        usb_ids: dash(),
+        product: dash(),
+        device_path: dash(),
+        last_error: "none".into(),
+        autostart: false,
+        diagnostics: String::new(),
+    }
+}
+
+fn with_diagnostics(mut v: StatusView, driver_installed: bool) -> StatusView {
+    let text = format!(
+        "Jonsbo TH diagnostics\nGUI version: {}\nStatus: {}\nService: {}\nPawnIO driver: {}\nSensor: {}\nDevice IDs: {}\nProduct: {}\nDevice path: {}\nLast update: {}\nLast error: {}\n",
+        env!("CARGO_PKG_VERSION"),
+        v.phase.pill(),
+        v.service_state,
+        if driver_installed {
+            "installed"
+        } else {
+            "missing"
+        },
+        v.sensor,
+        v.usb_ids,
+        v.product,
+        v.device_path,
+        v.updated_text,
+        v.last_error,
+    );
+    v.diagnostics = ascii(&text);
+    v
+}
+
+/// Builds the view for one poll. `driver_installed` comes from the registry, so a missing
+/// driver is reported even while the service is stopped.
+pub fn build(
+    result: &Result<RuntimeStatus, IpcError>,
+    driver_installed: bool,
+    now_ms: u64,
+) -> StatusView {
+    let v = match result {
+        Err(e) => from_error(e, driver_installed),
+        Ok(s) => from_status(s, driver_installed, now_ms),
     };
+    with_diagnostics(v, driver_installed)
+}
+
+fn from_error(e: &IpcError, driver_installed: bool) -> StatusView {
+    if !driver_installed {
+        return driver_missing(base(Phase::DriverMissing));
+    }
+    match e {
+        IpcError::Unavailable => {
+            let mut v = base(Phase::ServiceStopped);
+            v.problem_title = "The service is not running".into();
+            v.problem_body =
+                "Jonsbo TH reads and sends the temperature from a background service.".into();
+            v.problem_steps =
+                steps(&["If it was never installed, run the Jonsbo TH installer again."]);
+            v
+        }
+        IpcError::Busy => base(Phase::Loading),
+        IpcError::Remote { code, message } if code == "version" => {
+            let mut v = base(Phase::ServiceError);
+            v.problem_title = "Version mismatch".into();
+            v.problem_body =
+                format!("{message}. Update the service and this app to the same release.");
+            v
+        }
+        other => {
+            let mut v = base(Phase::ServiceError);
+            v.problem_title = "Cannot talk to the service".into();
+            v.problem_body = other.to_string();
+            v
+        }
+    }
+}
+
+fn driver_missing(mut v: StatusView) -> StatusView {
+    v.problem_title = "PawnIO driver required".into();
+    v
+}
+
+fn from_status(s: &RuntimeStatus, driver_installed: bool, now_ms: u64) -> StatusView {
+    let dash = || "--".to_string();
     let last_error = s.last_error.as_deref().map(actionable);
     let config_note = s
         .config_error
         .as_ref()
         .map(|e| format!("config: {e} (running with defaults)"));
-    StatusView {
-        state: "ok",
-        banner: String::new(),
-        banner_hint: String::new(),
-        model,
-        connection: if s.connected {
-            "Connected".into()
-        } else {
-            "Display not found. Check the USB header cable and that the official Jonsbo app is closed.".into()
-        },
-        temperature: s.temp_c.map_or_else(dash, |t| format!("{t:.0} \u{b0}C")),
-        sensor: s.sensor_provider.clone(),
-        sensor_status: if s.sensor_ok { "OK".into() } else { last_error.clone().unwrap_or_else(|| "Starting...".into()) },
-        last_update: age(s.last_update_unix_ms, now_ms),
-        service_state: format!("Running (v{})", s.service_version),
-        usb_ids: ids,
-        product,
-        device_path: path,
-        last_error: [last_error, config_note].into_iter().flatten().collect::<Vec<_>>().join("; ").trim().to_owned(),
-        autostart: s.autostart,
-    }
-    .with_default_error()
-}
-
-impl StatusView {
-    fn with_default_error(mut self) -> Self {
-        if self.last_error.is_empty() {
-            self.last_error = "none".into();
-        }
-        self
-    }
-}
-
-pub fn from_error(e: &IpcError) -> StatusView {
-    let (banner, hint) = match e {
-        IpcError::Unavailable => (
-            "Service not running".to_string(),
-            "Start it below (administrator approval required). If it is not installed, run 'jonsbo-th-service install' in an elevated terminal.".to_string(),
-        ),
-        IpcError::Busy => ("Service busy".into(), "Another client is connected; retrying.".into()),
-        IpcError::Remote { code, message } if code == "version" => (
-            "Version mismatch".into(),
-            format!("{message}. Update the service and this app to the same release."),
-        ),
-        other => ("Cannot talk to the service".into(), other.to_string()),
+    let phase = if !driver_installed {
+        Phase::DriverMissing
+    } else if !s.sensor_ok && s.last_error.is_none() {
+        Phase::Loading
+    } else if !s.sensor_ok {
+        Phase::SensorProblem
+    } else if !s.connected {
+        Phase::WaitingDisplay
+    } else if s.temp_c.is_none() {
+        Phase::Loading
+    } else {
+        Phase::Working
     };
-    StatusView {
-        state: "offline",
-        banner,
-        banner_hint: hint,
-        model: "--".into(),
-        connection: "--".into(),
-        temperature: "--".into(),
-        sensor: "--".into(),
-        sensor_status: "--".into(),
-        last_update: "--".into(),
-        service_state: "Not reachable".into(),
-        usb_ids: "--".into(),
-        product: "--".into(),
-        device_path: "--".into(),
-        last_error: "--".into(),
-        autostart: false,
+    let mut v = base(phase);
+    v.reachable = true;
+    v.autostart = s.autostart;
+    v.service_state = format!("Running (v{})", s.service_version);
+    v.sensor = s.sensor_provider.clone();
+    v.updated_text = age(s.last_update_unix_ms, now_ms);
+    v.last_error = [last_error.clone(), config_note]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("; ");
+    if v.last_error.is_empty() {
+        v.last_error = "none".into();
     }
+    if let Some(d) = &s.device {
+        v.usb_ids = format!("{:04X}:{:04X}", d.vid, d.pid);
+        v.product = d.product.clone().unwrap_or_else(dash);
+        v.device_path = d.path.clone();
+    }
+    v.device_label = if s.connected {
+        s.device.as_ref().map_or_else(
+            || "Display connected".into(),
+            |d| format!("{} connected", d.name),
+        )
+    } else {
+        "No display".into()
+    };
+    if let (Some(t), true) = (s.temp_c, s.sensor_ok) {
+        v.temp_c = Some(t);
+        v.temp_text = format!("{t:.0}");
+        v.gauge_fraction = chart::gauge_fraction(t);
+        v.band = chart::band(t);
+        if s.connected {
+            // The protocol saturates at 99.
+            v.display_text = format!("Display shows {:.0} \u{b0}C", t.min(99.0));
+        }
+    }
+    match phase {
+        Phase::DriverMissing => v = driver_missing(v),
+        Phase::SensorProblem => {
+            v.problem_title = "Cannot read the CPU temperature".into();
+            v.problem_body = last_error.unwrap_or_default();
+        }
+        Phase::WaitingDisplay => {
+            v.problem_title = "Waiting for the display".into();
+            v.problem_body = "The temperature is being read, but no display was found.".into();
+            v.problem_steps = steps(&[
+                "Check the USB header cable.",
+                "Close the official Jonsbo PC Monitor app.",
+            ]);
+        }
+        _ => {}
+    }
+    v
 }
 
 #[cfg(test)]
@@ -157,48 +331,120 @@ mod tests {
         }
     }
 
-    #[test]
-    fn healthy_status() {
-        let v = from_status(&status(), 12_000);
-        assert_eq!(v.state, "ok");
-        assert_eq!(v.temperature, "47 \u{b0}C");
-        assert_eq!(v.usb_ids, "5131:2007");
-        assert_eq!(v.last_update, "2 s ago");
-        assert_eq!(v.last_error, "none");
-        assert!(v.autostart);
+    fn phase(r: Result<RuntimeStatus, IpcError>, driver: bool) -> Phase {
+        build(&r, driver, 0).phase
     }
 
     #[test]
-    fn missing_reading_is_a_dash_never_zero() {
+    fn healthy_status_shows_the_reading_and_what_the_display_shows() {
+        let v = build(&Ok(status()), true, 12_000);
+        assert_eq!(v.phase, Phase::Working);
+        assert_eq!(v.temp_text, "47");
+        assert_eq!(v.band, 0);
+        assert!((v.gauge_fraction - 0.47).abs() < 1e-6);
+        assert_eq!(v.display_text, "Display shows 47 \u{b0}C");
+        assert_eq!(v.updated_text, "2 s ago");
+        assert_eq!(v.usb_ids, "5131:2007");
+        assert_eq!(v.last_error, "none");
+        assert!(v.reachable && v.autostart);
+    }
+
+    #[test]
+    fn display_text_saturates_at_the_protocol_limit() {
+        let mut s = status();
+        s.temp_c = Some(104.0);
+        let v = build(&Ok(s), true, 0);
+        assert_eq!(v.display_text, "Display shows 99 \u{b0}C");
+        assert_eq!(v.band, 2);
+        assert_eq!(v.gauge_fraction, 1.0);
+    }
+
+    #[test]
+    fn each_condition_maps_to_one_phase() {
+        let mut waiting = status();
+        waiting.connected = false;
+        waiting.device = None;
+        let mut sensor = status();
+        sensor.sensor_ok = false;
+        sensor.temp_c = None;
+        sensor.last_error = Some("access to PawnIO denied".into());
+        let mut starting = status();
+        starting.sensor_ok = false;
+        starting.temp_c = None;
+        let mut no_reading = status();
+        no_reading.temp_c = None;
+        assert_eq!(phase(Ok(status()), true), Phase::Working);
+        assert_eq!(phase(Ok(waiting), true), Phase::WaitingDisplay);
+        assert_eq!(phase(Ok(sensor), true), Phase::SensorProblem);
+        assert_eq!(phase(Ok(starting), true), Phase::Loading);
+        assert_eq!(phase(Ok(no_reading), true), Phase::Loading);
+        assert_eq!(
+            phase(Err(IpcError::Unavailable), true),
+            Phase::ServiceStopped
+        );
+        assert_eq!(phase(Err(IpcError::Busy), true), Phase::Loading);
+        assert_eq!(
+            phase(Err(IpcError::Protocol("x".into())), true),
+            Phase::ServiceError
+        );
+    }
+
+    #[test]
+    fn missing_driver_wins_even_when_the_service_is_stopped() {
+        assert_eq!(phase(Ok(status()), false), Phase::DriverMissing);
+        assert_eq!(
+            phase(Err(IpcError::Unavailable), false),
+            Phase::DriverMissing
+        );
+    }
+
+    #[test]
+    fn no_reading_is_a_dash_never_zero() {
         let mut s = status();
         s.temp_c = None;
         s.sensor_ok = false;
         s.last_error = Some("PawnIO driver not installed or not running".into());
-        let v = from_status(&s, 0);
-        assert_eq!(v.temperature, "--");
-        assert!(v.sensor_status.contains("winget install namazso.PawnIO"));
+        let v = build(&Ok(s), true, 0);
+        assert_eq!(v.temp_text, "--");
+        assert_eq!(v.band, 3);
+        assert_eq!(v.gauge_fraction, 0.0);
+        assert!(v.problem_body.contains("winget install namazso.PawnIO"));
     }
 
     #[test]
-    fn disconnected_display_is_actionable() {
+    fn waiting_for_display_gives_a_checklist_but_keeps_the_reading() {
         let mut s = status();
         s.connected = false;
         s.device = None;
-        assert!(from_status(&s, 0).connection.contains("USB header cable"));
+        let v = build(&Ok(s), true, 0);
+        assert_eq!(v.temp_text, "47");
+        assert!(v.problem_steps.contains("USB header cable"));
+        assert!(v.display_text.is_empty());
+        assert_eq!(v.device_label, "No display");
     }
 
     #[test]
-    fn offline_variants() {
-        let v = from_error(&IpcError::Unavailable);
-        assert_eq!(
-            (v.state, v.banner.as_str()),
-            ("offline", "Service not running")
+    fn version_mismatch_is_named() {
+        let v = build(
+            &Err(IpcError::Remote {
+                code: "version".into(),
+                message: "x".into(),
+            }),
+            true,
+            0,
         );
-        assert_eq!(v.temperature, "--");
-        let v = from_error(&IpcError::Remote {
-            code: "version".into(),
-            message: "x".into(),
-        });
-        assert_eq!(v.banner, "Version mismatch");
+        assert_eq!(v.problem_title, "Version mismatch");
+        assert!(!v.reachable);
+    }
+
+    #[test]
+    fn diagnostics_are_plain_ascii_and_name_the_state() {
+        let mut s = status();
+        s.last_error = Some("bad \u{b0} value".into());
+        let v = build(&Ok(s), true, 0);
+        assert!(v.diagnostics.is_ascii());
+        assert!(v.diagnostics.contains("Status: Working"));
+        assert!(v.diagnostics.contains("PawnIO driver: installed"));
+        assert!(v.diagnostics.contains("bad ? value"));
     }
 }
