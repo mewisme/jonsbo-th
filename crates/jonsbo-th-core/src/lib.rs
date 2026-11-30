@@ -4,3 +4,4 @@ pub mod config;
 pub mod ipc;
 pub mod protocol;
 pub mod smoothing;
+pub mod source;

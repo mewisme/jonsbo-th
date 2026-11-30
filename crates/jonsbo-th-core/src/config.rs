@@ -1,6 +1,7 @@
 //! Versioned configuration, stored as TOML, written atomically.
 
 use crate::smoothing::Smoothing;
+use crate::source::SourceKind;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -13,6 +14,8 @@ pub struct Config {
     pub sample_ms: u32,
     pub transmit_ms: u32,
     pub smoothing: Smoothing,
+    /// What the display shows.
+    pub source: SourceKind,
 }
 
 impl Default for Config {
@@ -22,6 +25,7 @@ impl Default for Config {
             sample_ms: 1000,
             transmit_ms: 200,
             smoothing: Smoothing::Off,
+            source: SourceKind::default(),
         }
     }
 }
@@ -178,6 +182,16 @@ mod tests {
         );
         assert!(Config::from_toml("sample_ms = 10").is_err());
         assert!(Config::from_toml("smoothing = \"x\"").is_err());
+    }
+
+    #[test]
+    fn source_defaults_and_round_trips_by_name() {
+        assert_eq!(Config::from_toml("").unwrap().source, SourceKind::CpuTemp);
+        assert_eq!(
+            Config::from_toml("source = \"cpu_usage\"").unwrap().source,
+            SourceKind::CpuUsage
+        );
+        assert!(Config::from_toml("source = \"gpu_temp\"").is_err());
     }
 
     #[test]

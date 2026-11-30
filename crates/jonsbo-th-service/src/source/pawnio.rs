@@ -3,7 +3,8 @@
 //! Package temperature = TjMax (IA32_TEMPERATURE_TARGET[23:16]) - readout
 //! (IA32_PACKAGE_THERM_STATUS[22:16]). The TCC offset is not subtracted.
 
-use super::{SensorError, TemperatureProvider};
+use super::{Source, SourceError};
+use jonsbo_th_core::source::SourceKind;
 use std::ffi::c_void;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, GENERIC_READ,
@@ -76,7 +77,7 @@ fn readout_from(msr: u64) -> Result<u8, i32> {
     Ok(((msr >> 16) & 0x7F) as u8)
 }
 
-fn ioctl(h: HANDLE, code: u32, input: &[u8], out: Option<&mut [u8; 8]>) -> Result<(), SensorError> {
+fn ioctl(h: HANDLE, code: u32, input: &[u8], out: Option<&mut [u8; 8]>) -> Result<(), SourceError> {
     let mut returned = 0u32;
     let (optr, olen) = match out {
         Some(o) => (Some(o.as_mut_ptr().cast::<c_void>()), 8),
@@ -95,13 +96,13 @@ fn ioctl(h: HANDLE, code: u32, input: &[u8], out: Option<&mut [u8; 8]>) -> Resul
             None,
         )
     }
-    .map_err(|e| SensorError::Io(e.code().0 as u32))
+    .map_err(|e| SourceError::Io(e.code().0 as u32))
 }
 
 impl PawnIoIntelPackage {
-    pub fn open() -> Result<Self, SensorError> {
+    pub fn open() -> Result<Self, SourceError> {
         if !cpu_supported() {
-            return Err(SensorError::UnsupportedCpu);
+            return Err(SourceError::UnsupportedCpu);
         }
         // SAFETY: valid NUL-terminated wide path; other pointers are None.
         let handle = unsafe {
@@ -117,19 +118,19 @@ impl PawnIoIntelPackage {
         }
         .map_err(|e| match win32(&e) {
             c if c == ERROR_FILE_NOT_FOUND.0 || c == ERROR_PATH_NOT_FOUND.0 => {
-                SensorError::DriverMissing
+                SourceError::DriverMissing
             }
-            c if c == ERROR_ACCESS_DENIED.0 => SensorError::AccessDenied,
-            c => SensorError::Io(c),
+            c if c == ERROR_ACCESS_DENIED.0 => SourceError::AccessDenied,
+            c => SourceError::Io(c),
         })?;
         let mut s = Self { handle, tjmax: 0 };
         // Drop closes the handle on every early return below.
         ioctl(handle, IOCTL_PIO_LOAD_BINARY, INTEL_MSR, None)
-            .map_err(|_| SensorError::UnsupportedCpu)?;
+            .map_err(|_| SourceError::UnsupportedCpu)?;
         let target = s.read_msr(MSR_TEMPERATURE_TARGET)?;
         let tjmax = tjmax_from(target);
         if !(80..=115).contains(&tjmax) {
-            return Err(SensorError::Implausible(i32::from(tjmax)));
+            return Err(SourceError::Implausible(i32::from(tjmax)));
         }
         s.tjmax = tjmax;
         Ok(s)
@@ -139,7 +140,7 @@ impl PawnIoIntelPackage {
         self.tjmax
     }
 
-    fn read_msr(&self, msr: u64) -> Result<u64, SensorError> {
+    fn read_msr(&self, msr: u64) -> Result<u64, SourceError> {
         let mut out = [0u8; 8];
         ioctl(
             self.handle,
@@ -160,17 +161,21 @@ impl Drop for PawnIoIntelPackage {
     }
 }
 
-impl TemperatureProvider for PawnIoIntelPackage {
+impl Source for PawnIoIntelPackage {
+    fn kind(&self) -> SourceKind {
+        SourceKind::CpuTemp
+    }
+
     fn name(&self) -> &'static str {
         "PawnIO IntelMSR (CPU Package)"
     }
 
-    fn read_celsius(&mut self) -> Result<f32, SensorError> {
+    fn read(&mut self) -> Result<f32, SourceError> {
         let status = self.read_msr(MSR_PACKAGE_THERM_STATUS)?;
-        let readout = readout_from(status).map_err(SensorError::Implausible)?;
+        let readout = readout_from(status).map_err(SourceError::Implausible)?;
         let temp = i32::from(self.tjmax) - i32::from(readout);
         if !(0..=125).contains(&temp) {
-            return Err(SensorError::Implausible(temp));
+            return Err(SourceError::Implausible(temp));
         }
         Ok(temp as f32)
     }

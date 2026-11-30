@@ -4,11 +4,12 @@
 //! `3 x sample_ms` nothing is transmitted.
 
 use crate::device::Display;
-use crate::sensor::{SensorError, TemperatureProvider};
+use crate::source::{Source, SourceError};
 use jonsbo_th_core::config::Config;
 use jonsbo_th_core::ipc::DeviceSummary;
 use jonsbo_th_core::protocol::{self, DeviceProfile, REPORT_LEN};
 use jonsbo_th_core::smoothing::Smoother;
+use jonsbo_th_core::source::SourceKind;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -16,8 +17,8 @@ pub const DISPLAY_RETRY: Duration = Duration::from_secs(2);
 const SENSOR_BACKOFF_MAX: Duration = Duration::from_secs(60);
 const STALE_FACTOR: u32 = 3;
 
-pub type SensorFactory =
-    Box<dyn FnMut() -> Result<Box<dyn TemperatureProvider>, SensorError> + Send>;
+/// Opens the source for a kind. Called only while no source is open.
+pub type SourceFactory = Box<dyn FnMut(SourceKind) -> Result<Box<dyn Source>, SourceError> + Send>;
 /// Returns the display, its profile and identity. Called only while disconnected.
 pub type DisplayFactory = Box<
     dyn FnMut() -> Result<(Box<dyn Display>, &'static DeviceProfile, DeviceSummary), String> + Send,
@@ -40,9 +41,12 @@ pub enum Command {
 pub struct EngineStatus {
     pub connected: bool,
     pub device: Option<DeviceSummary>,
-    pub temp_c: Option<f32>,
-    pub sensor_name: Option<&'static str>,
-    pub sensor_ok: bool,
+    /// What is being measured; `value` is in its unit.
+    pub kind: SourceKind,
+    /// The value last sent (after smoothing and rounding).
+    pub value: Option<f32>,
+    pub source_name: Option<&'static str>,
+    pub source_ok: bool,
     pub last_error: Option<String>,
     pub last_update_unix_ms: Option<u64>,
 }
@@ -50,12 +54,12 @@ pub struct EngineStatus {
 pub struct Engine {
     cfg: Config,
     smoother: Smoother,
-    sensor_factory: SensorFactory,
+    source_factory: SourceFactory,
     display_factory: DisplayFactory,
-    sensor: Option<Box<dyn TemperatureProvider>>,
+    source: Option<Box<dyn Source>>,
     display: Option<(Box<dyn Display>, &'static DeviceProfile)>,
-    sensor_retry_at: Instant,
-    sensor_backoff: Duration,
+    source_retry_at: Instant,
+    source_backoff: Duration,
     display_retry_at: Instant,
     next_sample: Instant,
     next_tx: Instant,
@@ -68,20 +72,21 @@ pub struct Engine {
 impl Engine {
     pub fn new(
         cfg: Config,
-        sensor_factory: SensorFactory,
+        source_factory: SourceFactory,
         display_factory: DisplayFactory,
         status: Arc<Mutex<EngineStatus>>,
         now: Instant,
     ) -> Self {
+        status.lock().unwrap_or_else(|x| x.into_inner()).kind = cfg.source;
         Self {
             cfg,
             smoother: Smoother::default(),
-            sensor_factory,
+            source_factory,
             display_factory,
-            sensor: None,
+            source: None,
             display: None,
-            sensor_retry_at: now,
-            sensor_backoff: Duration::from_secs(1),
+            source_retry_at: now,
+            source_backoff: Duration::from_secs(1),
             display_retry_at: now,
             next_sample: now,
             next_tx: now,
@@ -92,15 +97,15 @@ impl Engine {
         }
     }
 
-    fn set_sensor_error(&self, e: &SensorError) {
+    fn set_source_error(&self, e: &SourceError) {
         let msg = e.to_string();
         let mut s = self.status.lock().unwrap_or_else(|x| x.into_inner());
         if s.last_error.as_deref() != Some(msg.as_str()) {
             log::warn!("sensor unavailable: {msg}");
             s.last_error = Some(msg);
         }
-        s.sensor_ok = false;
-        s.temp_c = None;
+        s.source_ok = false;
+        s.value = None;
     }
 
     /// Runs all work due at `now`; returns the next deadline.
@@ -109,14 +114,14 @@ impl Engine {
             // Only a command can wake the engine; poll rarely.
             return now + Duration::from_secs(3600);
         }
-        self.tick_sensor(now);
+        self.tick_source(now);
         self.tick_display(now);
         self.tick_transmit(now);
 
-        let mut next = if self.sensor.is_some() {
+        let mut next = if self.source.is_some() {
             self.next_sample
         } else {
-            self.sensor_retry_at
+            self.source_retry_at
         };
         let d = if self.display.is_some() {
             self.next_tx
@@ -129,56 +134,58 @@ impl Engine {
         next
     }
 
-    fn tick_sensor(&mut self, now: Instant) {
-        if self.sensor.is_none() && now >= self.sensor_retry_at {
-            match (self.sensor_factory)() {
+    fn tick_source(&mut self, now: Instant) {
+        if self.source.is_none() && now >= self.source_retry_at {
+            match (self.source_factory)(self.cfg.source) {
                 Ok(s) => {
                     log::info!("sensor opened: {}", s.name());
-                    self.status
-                        .lock()
-                        .unwrap_or_else(|x| x.into_inner())
-                        .sensor_name = Some(s.name());
-                    self.sensor = Some(s);
-                    self.sensor_backoff = Duration::from_secs(1);
+                    {
+                        // The source states what it really measures.
+                        let mut st = self.status.lock().unwrap_or_else(|x| x.into_inner());
+                        st.source_name = Some(s.name());
+                        st.kind = s.kind();
+                    }
+                    self.source = Some(s);
+                    self.source_backoff = Duration::from_secs(1);
                     self.next_sample = now;
                 }
                 Err(e) => {
-                    self.set_sensor_error(&e);
-                    self.sensor_retry_at = now + self.sensor_backoff;
-                    self.sensor_backoff = (self.sensor_backoff * 2).min(SENSOR_BACKOFF_MAX);
+                    self.set_source_error(&e);
+                    self.source_retry_at = now + self.source_backoff;
+                    self.source_backoff = (self.source_backoff * 2).min(SENSOR_BACKOFF_MAX);
                 }
             }
         }
-        let Some(sensor) = self.sensor.as_mut() else {
+        let Some(source) = self.source.as_mut() else {
             return;
         };
         if now < self.next_sample {
             return;
         }
         self.next_sample = now + Duration::from_millis(u64::from(self.cfg.sample_ms));
-        let reading = sensor.read_celsius().and_then(|t| {
+        let reading = source.read().and_then(|t| {
             let smooth = self.smoother.push(t, self.cfg.smoothing);
-            protocol::to_display_c(smooth, &protocol::PROFILES[0])
-                .map_err(|_| SensorError::Implausible(t as i32))
+            protocol::to_display_value(smooth, &protocol::PROFILES[0])
+                .map_err(|_| SourceError::Implausible(t as i32))
         });
         match reading {
             Ok(c) => {
                 self.last_good = Some((c, now));
                 let mut s = self.status.lock().unwrap_or_else(|x| x.into_inner());
-                if s.last_error.is_some() || !s.sensor_ok {
+                if s.last_error.is_some() || !s.source_ok {
                     log::info!("sensor ok");
                 }
-                s.sensor_ok = true;
+                s.source_ok = true;
                 s.last_error = None;
-                s.temp_c = Some(f32::from(c));
+                s.value = Some(f32::from(c));
             }
             Err(e) => {
                 self.last_good = None;
                 self.smoother.reset();
-                self.sensor = None;
-                self.set_sensor_error(&e);
-                self.sensor_retry_at = now + self.sensor_backoff;
-                self.sensor_backoff = (self.sensor_backoff * 2).min(SENSOR_BACKOFF_MAX);
+                self.source = None;
+                self.set_source_error(&e);
+                self.source_retry_at = now + self.source_backoff;
+                self.source_backoff = (self.source_backoff * 2).min(SENSOR_BACKOFF_MAX);
             }
         }
     }
@@ -260,13 +267,28 @@ impl Engine {
                 log::info!("reopening sensor and display");
                 self.release();
                 self.suspended = false;
-                self.sensor_retry_at = now;
+                self.source_retry_at = now;
                 self.display_retry_at = now;
-                self.sensor_backoff = Duration::from_secs(1);
+                self.source_backoff = Duration::from_secs(1);
             }
             Command::ConfigChanged(cfg) => {
                 log::info!("config applied");
+                let source_changed = cfg.source != self.cfg.source;
                 self.cfg = cfg;
+                if source_changed {
+                    log::info!("source changed to {}", self.cfg.source.label());
+                    self.source = None;
+                    self.last_good = None;
+                    self.smoother.reset();
+                    self.source_retry_at = now;
+                    self.source_backoff = Duration::from_secs(1);
+                    let mut s = self.status.lock().unwrap_or_else(|x| x.into_inner());
+                    s.kind = self.cfg.source;
+                    s.value = None;
+                    s.source_ok = false;
+                    s.source_name = None;
+                    s.last_error = None;
+                }
                 self.next_sample = self
                     .next_sample
                     .min(now + Duration::from_millis(u64::from(self.cfg.sample_ms)));
@@ -279,14 +301,14 @@ impl Engine {
     }
 
     fn release(&mut self) {
-        self.sensor = None;
+        self.source = None;
         self.display = None;
         self.last_good = None;
         self.smoother.reset();
         let mut s = self.status.lock().unwrap_or_else(|x| x.into_inner());
         s.connected = false;
-        s.sensor_ok = false;
-        s.temp_c = None;
+        s.source_ok = false;
+        s.value = None;
     }
 }
 
@@ -343,12 +365,15 @@ mod tests {
     type Shared<T> = Arc<Mutex<T>>;
 
     /// Provider whose answer the test controls.
-    struct Switch(Shared<Result<f32, SensorError>>);
-    impl TemperatureProvider for Switch {
+    struct Switch(Shared<Result<f32, SourceError>>, SourceKind);
+    impl Source for Switch {
+        fn kind(&self) -> SourceKind {
+            self.1
+        }
         fn name(&self) -> &'static str {
             "Switch"
         }
-        fn read_celsius(&mut self) -> Result<f32, SensorError> {
+        fn read(&mut self) -> Result<f32, SourceError> {
             self.0.lock().unwrap().clone()
         }
     }
@@ -374,7 +399,7 @@ mod tests {
 
     struct Rig {
         e: Engine,
-        temp: Shared<Result<f32, SensorError>>,
+        temp: Shared<Result<f32, SourceError>>,
         probe: Probe,
         status: Shared<EngineStatus>,
         t0: Instant,
@@ -388,7 +413,7 @@ mod tests {
         let t0 = Instant::now();
         let e = Engine::new(
             cfg,
-            Box::new(move || Ok(Box::new(Switch(t2.clone())) as Box<dyn TemperatureProvider>)),
+            Box::new(move |kind| Ok(Box::new(Switch(t2.clone(), kind)) as Box<dyn Source>)),
             Box::new(move || {
                 if *p2.absent.lock().unwrap() {
                     return Err("no device".into());
@@ -441,7 +466,7 @@ mod tests {
     fn sensor_error_stops_frames_and_recovery_resumes() {
         let mut r = rig(Config::default());
         run(&mut r, 0, 2000);
-        *r.temp.lock().unwrap() = Err(SensorError::Io(5));
+        *r.temp.lock().unwrap() = Err(SourceError::Io(5));
         run(&mut r, 2000, 2600);
         let after_error = r.probe.frames.lock().unwrap().len();
         run(&mut r, 2600, 10_000);
@@ -450,7 +475,7 @@ mod tests {
             after_error,
             "frames sent without a reading"
         );
-        assert!(r.status.lock().unwrap().temp_c.is_none());
+        assert!(r.status.lock().unwrap().value.is_none());
         *r.temp.lock().unwrap() = Ok(60.0);
         run(&mut r, 10_000, 14_000);
         assert_eq!(*r.probe.frames.lock().unwrap().last().unwrap(), 60);
@@ -528,6 +553,47 @@ mod tests {
     }
 
     #[test]
+    fn changing_the_source_reopens_it_with_the_new_kind_and_forgets_the_old_value() {
+        let mut r = rig(Config::default());
+        run(&mut r, 0, 1000);
+        {
+            let s = r.status.lock().unwrap();
+            assert_eq!((s.kind, s.value), (SourceKind::CpuTemp, Some(55.0)));
+        }
+        *r.temp.lock().unwrap() = Ok(23.0);
+        let cfg = Config {
+            source: SourceKind::CpuUsage,
+            ..Config::default()
+        };
+        r.e.command(Command::ConfigChanged(cfg), r.t0 + ms(1000));
+        {
+            let s = r.status.lock().unwrap();
+            assert_eq!(s.kind, SourceKind::CpuUsage);
+            assert_eq!(s.value, None, "the old temperature must not linger");
+            assert!(!s.source_ok);
+        }
+        run(&mut r, 1000, 2000);
+        let s = r.status.lock().unwrap();
+        assert_eq!(
+            (s.kind, s.value, s.source_ok),
+            (SourceKind::CpuUsage, Some(23.0), true)
+        );
+        assert_eq!(*r.probe.frames.lock().unwrap().last().unwrap(), 23);
+    }
+
+    #[test]
+    fn unchanged_source_keeps_the_open_source() {
+        let mut r = rig(Config::default());
+        run(&mut r, 0, 1000);
+        let cfg = Config {
+            smoothing: jonsbo_th_core::smoothing::Smoothing::Light,
+            ..Config::default()
+        };
+        r.e.command(Command::ConfigChanged(cfg), r.t0 + ms(1000));
+        assert_eq!(r.status.lock().unwrap().value, Some(55.0));
+    }
+
+    #[test]
     fn sensor_open_failure_backs_off_exponentially() {
         let attempts = Arc::new(Mutex::new(0u32));
         let a2 = attempts.clone();
@@ -535,9 +601,9 @@ mod tests {
         let status = Arc::new(Mutex::new(EngineStatus::default()));
         let mut e = Engine::new(
             Config::default(),
-            Box::new(move || {
+            Box::new(move |_| {
                 *a2.lock().unwrap() += 1;
-                Err(SensorError::DriverMissing)
+                Err(SourceError::DriverMissing)
             }),
             Box::new(|| Err("none".into())),
             status.clone(),
@@ -550,7 +616,7 @@ mod tests {
         assert_eq!(*attempts.lock().unwrap(), 9);
         let st = status.lock().unwrap();
         assert!(st.last_error.as_ref().unwrap().contains("PawnIO"));
-        assert!(!st.sensor_ok);
+        assert!(!st.source_ok);
     }
 
     #[test]
@@ -565,10 +631,7 @@ mod tests {
         let status = Arc::new(Mutex::new(EngineStatus::default()));
         let mut e = Engine::new(
             Config::default(),
-            Box::new(|| {
-                Ok(Box::new(crate::sensor::MockProvider::fixed(50.0))
-                    as Box<dyn TemperatureProvider>)
-            }),
+            Box::new(|_| Ok(Box::new(crate::source::MockProvider::fixed(50.0)) as Box<dyn Source>)),
             Box::new(|| {
                 Ok((
                     Box::new(Null) as Box<dyn Display>,

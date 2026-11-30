@@ -1,4 +1,4 @@
-//! Pure geometry for the temperature gauge and the history sparkline (SVG path strings
+//! Pure geometry for the gauge and the history sparkline (SVG path strings
 //! rendered by Slint `Path` elements). No Slint types, so everything here is unit-tested.
 
 use std::collections::VecDeque;
@@ -9,8 +9,6 @@ const GAUGE_RADIUS: f32 = 82.0;
 /// The gauge spans 270 degrees, starting bottom-left and sweeping clockwise.
 const GAUGE_START_DEG: f32 = 135.0;
 const GAUGE_SWEEP_DEG: f32 = 270.0;
-/// Temperature that fills the gauge.
-pub const GAUGE_MAX_C: f32 = 100.0;
 
 /// Sparkline viewbox; must match the `Sparkline` element size in the UI.
 pub const SPARK_W: f32 = 372.0;
@@ -39,43 +37,32 @@ pub fn gauge_arc(fraction: f32) -> String {
     format!("M {x0:.2} {y0:.2} A {GAUGE_RADIUS} {GAUGE_RADIUS} 0 {large} 1 {x1:.2} {y1:.2}")
 }
 
-/// Fraction of the gauge for a temperature (negative and over-range values are clamped).
-pub fn gauge_fraction(temp_c: f32) -> f32 {
-    (temp_c / GAUGE_MAX_C).clamp(0.0, 1.0)
+/// Fraction of the gauge for `value` when the gauge is full at `max` (clamped to 0..=1).
+pub fn gauge_fraction(value: f32, max: f32) -> f32 {
+    (value / max).clamp(0.0, 1.0)
 }
 
-/// Colour band of a temperature: 0 normal, 1 warm, 2 hot. Display only, not configurable.
-pub fn band(temp_c: f32) -> i32 {
-    if temp_c < 60.0 {
-        0
-    } else if temp_c < 80.0 {
-        1
-    } else {
-        2
-    }
-}
-
-/// Recent temperatures, oldest first.
+/// Recent values, oldest first.
 #[derive(Debug, Default)]
 pub struct History {
     samples: VecDeque<f32>,
 }
 
 impl History {
-    pub fn push(&mut self, temp_c: f32) {
+    pub fn push(&mut self, value: f32) {
         if self.samples.len() == HISTORY_LEN {
             self.samples.pop_front();
         }
-        self.samples.push_back(temp_c);
+        self.samples.push_back(value);
     }
 
     pub fn clear(&mut self) {
         self.samples.clear();
     }
 
-    pub fn sparkline(&self) -> Option<Sparkline> {
+    pub fn sparkline(&self, unit: &str) -> Option<Sparkline> {
         let values: Vec<f32> = self.samples.iter().copied().collect();
-        let mut spark = sparkline(&values)?;
+        let mut spark = sparkline(&values, unit)?;
         spark.span = span_label(values.len());
         Some(spark)
     }
@@ -86,7 +73,7 @@ pub struct Sparkline {
     pub commands: String,
     /// How much time the line covers, e.g. `last 40 s` or `last 5 min`.
     pub span: String,
-    /// Axis range label, e.g. `42-58 °C`.
+    /// Axis range label, e.g. `42-58 °C` or `10-35 %`.
     pub range: String,
 }
 
@@ -100,7 +87,7 @@ pub fn span_label(samples: usize) -> String {
 }
 
 /// Polyline over the samples scaled into `SPARK_W` x `SPARK_H`; `None` below two samples.
-pub fn sparkline(values: &[f32]) -> Option<Sparkline> {
+pub fn sparkline(values: &[f32], unit: &str) -> Option<Sparkline> {
     if values.len() < 2 {
         return None;
     }
@@ -122,9 +109,9 @@ pub fn sparkline(values: &[f32]) -> Option<Sparkline> {
         commands.push_str(&format!("{x:.1} {y:.1}"));
     }
     let range = if shown_lo.round() == shown_hi.round() {
-        format!("{:.0} \u{b0}C", shown_lo)
+        format!("{:.0} {unit}", shown_lo)
     } else {
-        format!("{:.0}-{:.0} \u{b0}C", shown_lo, shown_hi)
+        format!("{:.0}-{:.0} {unit}", shown_lo, shown_hi)
     };
     Some(Sparkline {
         commands,
@@ -159,20 +146,17 @@ mod tests {
     }
 
     #[test]
-    fn fraction_and_band_clamp_and_split_at_the_documented_limits() {
-        assert_eq!(gauge_fraction(-5.0), 0.0);
-        assert_eq!(gauge_fraction(150.0), 1.0);
-        assert_eq!(gauge_fraction(50.0), 0.5);
-        assert_eq!(
-            [band(59.9), band(60.0), band(79.9), band(80.0)],
-            [0, 1, 1, 2]
-        );
+    fn fraction_clamps_to_the_gauge() {
+        assert_eq!(gauge_fraction(-5.0, 100.0), 0.0);
+        assert_eq!(gauge_fraction(150.0, 100.0), 1.0);
+        assert_eq!(gauge_fraction(50.0, 100.0), 0.5);
+        assert_eq!(gauge_fraction(50.0, 200.0), 0.25);
     }
 
     #[test]
     fn sparkline_needs_two_points_and_keeps_a_minimum_span() {
-        assert!(sparkline(&[50.0]).is_none());
-        let flat = sparkline(&[50.0, 50.0, 50.0]).unwrap();
+        assert!(sparkline(&[50.0], "x").is_none());
+        let flat = sparkline(&[50.0, 50.0, 50.0], "\u{b0}C").unwrap();
         // flat data sits mid-height instead of stretching to the edges
         assert!(
             flat.commands.contains(&format!("{:.1}", SPARK_H / 2.0)),
@@ -184,7 +168,7 @@ mod tests {
 
     #[test]
     fn sparkline_maps_extremes_to_the_box_edges() {
-        let s = sparkline(&[40.0, 60.0]).unwrap();
+        let s = sparkline(&[40.0, 60.0], "\u{b0}C").unwrap();
         assert_eq!(
             s.commands,
             format!("M 0.0 {:.1} L {:.1} 0.0", SPARK_H, SPARK_W)
@@ -206,10 +190,10 @@ mod tests {
         for i in 0..(HISTORY_LEN + 10) {
             h.push(i as f32);
         }
-        let s = h.sparkline().unwrap();
+        let s = h.sparkline("\u{b0}C").unwrap();
         assert!(s.range.starts_with("10-"), "{}", s.range);
         assert_eq!(s.span, "last 5 min");
         h.clear();
-        assert!(h.sparkline().is_none());
+        assert!(h.sparkline("\u{b0}C").is_none());
     }
 }

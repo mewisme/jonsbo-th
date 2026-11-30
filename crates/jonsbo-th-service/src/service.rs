@@ -1,6 +1,6 @@
 //! Shared headless runtime (engine + IPC) and the Windows SCM integration.
 
-use crate::engine::{self, Command, DisplayFactory, Engine, EngineStatus, SensorFactory};
+use crate::engine::{self, Command, DisplayFactory, Engine, EngineStatus, SourceFactory};
 use crate::ipc_server::{self, Backend, StopEvent};
 use crate::{ctl, log as logger, run};
 use jonsbo_th_core::config::Config;
@@ -249,12 +249,10 @@ impl Backend for Shared {
             service_version: env!("CARGO_PKG_VERSION").into(),
             connected: s.connected,
             device: s.device,
-            temp_c: s.temp_c,
-            sensor_provider: s
-                .sensor_name
-                .unwrap_or("PawnIO IntelMSR (CPU Package)")
-                .into(),
-            sensor_ok: s.sensor_ok,
+            source: s.kind,
+            value: s.value,
+            source_name: s.source_name.unwrap_or("not opened yet").into(),
+            source_ok: s.source_ok,
             last_update_unix_ms: s.last_update_unix_ms,
             last_error: s.last_error,
             config_error: self
@@ -301,7 +299,7 @@ impl Shared {
 
 /// Runs engine and IPC server until a `Stop` command arrives. Blocks the calling thread.
 pub fn run_headless(
-    sensor: SensorFactory,
+    sensor: SourceFactory,
     display: DisplayFactory,
     tx: SyncSender<Command>,
     rx: &Receiver<Command>,
@@ -460,7 +458,7 @@ fn run_service() -> windows_service::Result<()> {
         ServiceExitCode::Win32(0),
     ))?;
     run_headless(
-        run::sensor_factory(None),
+        run::source_factory(None),
         run::display_factory(false),
         tx,
         &rx,

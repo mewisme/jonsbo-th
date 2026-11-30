@@ -14,11 +14,32 @@ impl Drop for Proc {
     }
 }
 
+/// A connected, greeted client that stays open (like a GUI between two polls).
+fn hold_connection() -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new()
+        .access_mode(0x1 | 0x2 | 0x80 | 0x10_0000)
+        .open(ipc::PIPE_NAME)
+        .expect("open the pipe");
+    ipc::write_frame(
+        &mut f,
+        &Request::Hello {
+            version: ipc::PROTOCOL_VERSION,
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        ipc::read_frame::<_, Response>(&mut f).unwrap(),
+        Response::Hello { .. }
+    ));
+    f
+}
+
 fn wait_status() -> ipc::RuntimeStatus {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
         if let Ok(Response::Status(s)) = ipc::request(&Request::GetStatus)
-            && s.temp_c.is_some()
+            && s.value.is_some()
             && s.connected
         {
             return s;
@@ -48,8 +69,8 @@ fn status_and_config_over_the_pipe() {
             .unwrap(),
     );
     let s = wait_status();
-    assert_eq!(s.temp_c, Some(55.0));
-    assert!(s.sensor_ok);
+    assert_eq!(s.value, Some(55.0));
+    assert!(s.source_ok);
     assert_eq!(s.device.unwrap().pid, 0x2007);
 
     let cfg = match ipc::request(&Request::GetConfig).unwrap() {
@@ -83,4 +104,43 @@ fn status_and_config_over_the_pipe() {
         r => panic!("{r:?}"),
     }
     assert_eq!(ipc::request(&Request::Reconnect).unwrap(), Response::Ok);
+
+    clients_are_served_concurrently();
+}
+
+/// An idle client must not lock the others out, and a flood must not exhaust the service.
+fn clients_are_served_concurrently() {
+    // Several clients stay connected while another one gets a normal answer.
+    let held: Vec<_> = (0..3).map(|_| hold_connection()).collect();
+    assert!(matches!(
+        ipc::request(&Request::GetStatus).unwrap(),
+        Response::Status(_)
+    ));
+    // Each held client is still usable too.
+    for mut f in held {
+        ipc::write_frame(&mut f, &Request::GetStatus).unwrap();
+        assert!(matches!(
+            ipc::read_frame::<_, Response>(&mut f).unwrap(),
+            Response::Status(_)
+        ));
+    }
+
+    // At the connection cap one more client is dropped, and service resumes once clients leave.
+    let flood: Vec<_> = (0..8).map(|_| hold_connection()).collect();
+    assert!(
+        ipc::request(&Request::GetStatus).is_err(),
+        "a ninth simultaneous client must be refused"
+    );
+    drop(flood);
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        if matches!(ipc::request(&Request::GetStatus), Ok(Response::Status(_))) {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "service did not recover after the flood"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }

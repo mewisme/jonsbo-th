@@ -1,10 +1,11 @@
 //! `run` verb: the engine in the foreground, stopped by Ctrl+C.
 
 use crate::device::{self, DeviceError, Display};
-use crate::engine::{self, Command, DisplayFactory, SensorFactory};
-use crate::{log as logger, sensor};
+use crate::engine::{self, Command, DisplayFactory, SourceFactory};
+use crate::{log as logger, source};
 use hidapi::HidApi;
 use jonsbo_th_core::protocol::REPORT_LEN;
+use jonsbo_th_core::source::SourceKind;
 use std::sync::OnceLock;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError};
@@ -79,16 +80,17 @@ pub fn acquire_instance_mutex() -> bool {
     }
 }
 
-pub fn sensor_factory(mock: Option<f32>) -> SensorFactory {
-    match mock {
-        Some(t) => Box::new(move || {
-            Ok(Box::new(sensor::MockProvider::fixed(t)) as Box<dyn sensor::TemperatureProvider>)
-        }),
-        None => Box::new(|| {
-            sensor::PawnIoIntelPackage::open()
-                .map(|s| Box::new(s) as Box<dyn sensor::TemperatureProvider>)
-        }),
-    }
+/// Opens the real source for a kind. `mock` (from `run --mock-temp`) replaces only the
+/// temperature source, for hardware-free runs.
+pub fn source_factory(mock: Option<f32>) -> SourceFactory {
+    Box::new(move |kind| {
+        let source: Box<dyn source::Source> = match (kind, mock) {
+            (SourceKind::CpuTemp, Some(t)) => Box::new(source::MockProvider::fixed(t)),
+            (SourceKind::CpuTemp, None) => Box::new(source::PawnIoIntelPackage::open()?),
+            (SourceKind::CpuUsage, _) => Box::new(source::CpuUsage::open()?),
+        };
+        Ok(source)
+    })
 }
 
 pub fn display_factory(dry_run: bool) -> DisplayFactory {
@@ -150,7 +152,7 @@ pub fn run(args: &[String]) -> i32 {
         let _ = SetConsoleCtrlHandler(Some(on_ctrl), true);
     }
     crate::service::run_headless(
-        sensor_factory(opts.mock_temp),
+        source_factory(opts.mock_temp),
         display_factory(opts.dry_run),
         tx,
         &rx,

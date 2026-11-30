@@ -31,14 +31,18 @@ target\release\jonsbo-th-gui.exe     # optional GUI
 | `bench [--write]` | admin for sensor | latency measurement |
 
 ## Configuration
-`%ProgramData%\JonsboTH\config.toml` (the update interval and smoothing are set in the GUI; `transmit_ms` is for advanced use and is edited here):
+`%ProgramData%\JonsboTH\config.toml` (the update interval and smoothing are set in the GUI; `transmit_ms` and `source` are for advanced use and are edited here):
 ```toml
 version = 1
 sample_ms = 1000     # 500..=5000
 transmit_ms = 200    # 200..=250 (500 and 300 flicker on the TH-360)
 smoothing = "off"    # off | light | medium
+source = "cpu_temp"  # what the display shows: cpu_temp | cpu_usage (percent)
 ```
 Logs: `%ProgramData%\JonsboTH\logs\jonsbo_th.log` (1 MiB rotation). `JONSBO_TH_LOG=debug` for more detail. `JONSBO_TH_DATA` overrides the data directory (development).
 
 ## GUI
 `jonsbo-th-gui.exe` is one window: a status line (Working, Waiting for display, Sensor problem, Driver missing, Service stopped), the CPU temperature as a ring with a five-minute history, and four settings saved as soon as you change them: update interval (how often the temperature is read and the display number can change: 0.5, 1, 2 or 5 s; `sample_ms`), smoothing, start with Windows, and theme (System follows Windows). The theme is stored per user in `%LOCALAPPDATA%\Jonsbo TH\gui.toml`. "Details" holds technical information, Reconnect, Restart service, Open log folder and Copy diagnostics (a plain-text report for bug reports). Old `theme = ...` lines in `config.toml` are ignored.
+
+### Tray
+Closing the window keeps the GUI running in the notification area; the icon shows the current number on a colour that follows the reading. Click it to reopen the window. The right-click menu has: Open Jonsbo TH, the current reading, Reconnect display, Start with Windows (checkbox), Open log folder and Quit. Quit closes the GUI only; the service keeps updating the display. Starting the GUI again while it runs in the tray just shows its window.

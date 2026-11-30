@@ -3,6 +3,7 @@
 
 use crate::chart;
 use jonsbo_th_core::ipc::{IpcError, RuntimeStatus};
+use jonsbo_th_core::source::SourceKind;
 
 /// The single state the window is in. It decides the status pill, the main panel and
 /// which settings are usable.
@@ -67,7 +68,11 @@ pub struct StatusView {
     pub device_label: String,
     /// Big number without unit, `--` when there is no reading.
     pub temp_text: String,
-    pub temp_c: Option<f32>,
+    /// What is shown and the unit of `value`.
+    pub kind: SourceKind,
+    pub unit: &'static str,
+    pub caption: &'static str,
+    pub value: Option<f32>,
     pub gauge_fraction: f32,
     /// Colour band of the gauge: 0 normal, 1 warm, 2 hot, 3 inactive.
     pub band: i32,
@@ -138,7 +143,10 @@ fn base(phase: Phase) -> StatusView {
         reachable: false,
         device_label: "No display".into(),
         temp_text: dash(),
-        temp_c: None,
+        kind: SourceKind::default(),
+        unit: SourceKind::default().unit().symbol(),
+        caption: SourceKind::default().caption(),
+        value: None,
         gauge_fraction: 0.0,
         band: 3,
         display_text: String::new(),
@@ -159,7 +167,7 @@ fn base(phase: Phase) -> StatusView {
 
 fn with_diagnostics(mut v: StatusView, driver_installed: bool) -> StatusView {
     let text = format!(
-        "Jonsbo TH diagnostics\nGUI version: {}\nStatus: {}\nService: {}\nPawnIO driver: {}\nSensor: {}\nDevice IDs: {}\nProduct: {}\nDevice path: {}\nLast update: {}\nLast error: {}\n",
+        "Jonsbo TH diagnostics\nGUI version: {}\nStatus: {}\nService: {}\nPawnIO driver: {}\nShowing: {}\nSource: {}\nDevice IDs: {}\nProduct: {}\nDevice path: {}\nLast update: {}\nLast error: {}\n",
         env!("CARGO_PKG_VERSION"),
         v.phase.pill(),
         v.service_state,
@@ -168,6 +176,7 @@ fn with_diagnostics(mut v: StatusView, driver_installed: bool) -> StatusView {
         } else {
             "missing"
         },
+        v.kind.label(),
         v.sensor,
         v.usb_ids,
         v.product,
@@ -238,13 +247,13 @@ fn from_status(s: &RuntimeStatus, driver_installed: bool, now_ms: u64) -> Status
         .map(|e| format!("config: {e} (running with defaults)"));
     let phase = if !driver_installed {
         Phase::DriverMissing
-    } else if !s.sensor_ok && s.last_error.is_none() {
+    } else if !s.source_ok && s.last_error.is_none() {
         Phase::Loading
-    } else if !s.sensor_ok {
+    } else if !s.source_ok {
         Phase::SensorProblem
     } else if !s.connected {
         Phase::WaitingDisplay
-    } else if s.temp_c.is_none() {
+    } else if s.value.is_none() {
         Phase::Loading
     } else {
         Phase::Working
@@ -253,7 +262,10 @@ fn from_status(s: &RuntimeStatus, driver_installed: bool, now_ms: u64) -> Status
     v.reachable = true;
     v.autostart = s.autostart;
     v.service_state = format!("Running (v{})", s.service_version);
-    v.sensor = s.sensor_provider.clone();
+    v.kind = s.source;
+    v.unit = s.source.unit().symbol();
+    v.caption = s.source.caption();
+    v.sensor = s.source_name.clone();
     v.updated_text = age(s.last_update_unix_ms, now_ms);
     v.last_error = [last_error.clone(), config_note]
         .into_iter()
@@ -276,14 +288,14 @@ fn from_status(s: &RuntimeStatus, driver_installed: bool, now_ms: u64) -> Status
     } else {
         "No display".into()
     };
-    if let (Some(t), true) = (s.temp_c, s.sensor_ok) {
-        v.temp_c = Some(t);
+    if let (Some(t), true) = (s.value, s.source_ok) {
+        v.value = Some(t);
         v.temp_text = format!("{t:.0}");
-        v.gauge_fraction = chart::gauge_fraction(t);
-        v.band = chart::band(t);
+        v.gauge_fraction = chart::gauge_fraction(t, s.source.gauge_max());
+        v.band = s.source.band(t);
         if s.connected {
             // The protocol saturates at 99.
-            v.display_text = format!("Display shows {:.0} \u{b0}C", t.min(99.0));
+            v.display_text = format!("Display shows {:.0} {}", t.min(99.0), v.unit);
         }
     }
     match phase {
@@ -321,9 +333,10 @@ mod tests {
                 path: "p".into(),
             }),
             connected: true,
-            temp_c: Some(47.0),
-            sensor_provider: "PawnIO IntelMSR (CPU Package)".into(),
-            sensor_ok: true,
+            source: SourceKind::CpuTemp,
+            value: Some(47.0),
+            source_name: "PawnIO IntelMSR (CPU Package)".into(),
+            source_ok: true,
             last_update_unix_ms: Some(10_000),
             last_error: None,
             config_error: None,
@@ -352,7 +365,7 @@ mod tests {
     #[test]
     fn display_text_saturates_at_the_protocol_limit() {
         let mut s = status();
-        s.temp_c = Some(104.0);
+        s.value = Some(104.0);
         let v = build(&Ok(s), true, 0);
         assert_eq!(v.display_text, "Display shows 99 \u{b0}C");
         assert_eq!(v.band, 2);
@@ -365,14 +378,14 @@ mod tests {
         waiting.connected = false;
         waiting.device = None;
         let mut sensor = status();
-        sensor.sensor_ok = false;
-        sensor.temp_c = None;
+        sensor.source_ok = false;
+        sensor.value = None;
         sensor.last_error = Some("access to PawnIO denied".into());
         let mut starting = status();
-        starting.sensor_ok = false;
-        starting.temp_c = None;
+        starting.source_ok = false;
+        starting.value = None;
         let mut no_reading = status();
-        no_reading.temp_c = None;
+        no_reading.value = None;
         assert_eq!(phase(Ok(status()), true), Phase::Working);
         assert_eq!(phase(Ok(waiting), true), Phase::WaitingDisplay);
         assert_eq!(phase(Ok(sensor), true), Phase::SensorProblem);
@@ -401,8 +414,8 @@ mod tests {
     #[test]
     fn no_reading_is_a_dash_never_zero() {
         let mut s = status();
-        s.temp_c = None;
-        s.sensor_ok = false;
+        s.value = None;
+        s.source_ok = false;
         s.last_error = Some("PawnIO driver not installed or not running".into());
         let v = build(&Ok(s), true, 0);
         assert_eq!(v.temp_text, "--");

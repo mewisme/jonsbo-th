@@ -7,8 +7,8 @@ mod engine;
 mod ipc_server;
 mod log;
 mod run;
-mod sensor;
 mod service;
+mod source;
 mod writetest;
 
 use hidapi::HidApi;
@@ -126,13 +126,13 @@ fn probe() -> i32 {
 
 #[cfg(windows)]
 fn probe_sensor() {
-    use sensor::TemperatureProvider;
-    match sensor::PawnIoIntelPackage::open() {
+    use source::Source;
+    match source::PawnIoIntelPackage::open() {
         Err(e) => println!("sensor: {e}"),
         Ok(mut s) => {
             println!("sensor: {} TjMax {} C", s.name(), s.tjmax());
             for _ in 0..3 {
-                match s.read_celsius() {
+                match s.read() {
                     Ok(t) => println!("  package temperature {t} C"),
                     Err(e) => println!("  read failed: {e}"),
                 }

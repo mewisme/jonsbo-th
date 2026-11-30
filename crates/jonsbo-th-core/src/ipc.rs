@@ -3,11 +3,12 @@
 //! Frame: `u32` little-endian length, then that many bytes of JSON (max [`MAX_FRAME`]).
 
 use crate::config::Config;
+use crate::source::SourceKind;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{Read, Write};
 
 pub const PIPE_NAME: &str = r"\\.\pipe\JonsboTH";
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const MAX_FRAME: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -44,9 +45,12 @@ pub struct RuntimeStatus {
     pub service_version: String,
     pub device: Option<DeviceSummary>,
     pub connected: bool,
-    pub temp_c: Option<f32>,
-    pub sensor_provider: String,
-    pub sensor_ok: bool,
+    /// What the display shows; `value` is in this kind's unit.
+    pub source: SourceKind,
+    pub value: Option<f32>,
+    /// Backend that produces the value (for diagnostics).
+    pub source_name: String,
+    pub source_ok: bool,
     pub last_update_unix_ms: Option<u64>,
     pub last_error: Option<String>,
     pub config_error: Option<String>,
@@ -111,11 +115,19 @@ pub fn read_frame<R: Read, T: DeserializeOwned>(r: &mut R) -> Result<T, IpcError
 #[cfg(windows)]
 pub fn request(req: &Request) -> Result<Response, IpcError> {
     use std::fs::OpenOptions;
+    use std::os::windows::fs::OpenOptionsExt;
     const ERROR_FILE_NOT_FOUND: i32 = 2;
+    /// FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE: exactly what the
+    /// service grants users. GENERIC_WRITE would also ask for FILE_APPEND_DATA (the right to
+    /// create pipe instances), which the pipe's ACL denies.
+    const PIPE_CLIENT_ACCESS: u32 = 0x1 | 0x2 | 0x80 | 0x10_0000;
     const ERROR_PIPE_BUSY: i32 = 231;
     let mut tries = 0;
     let mut pipe = loop {
-        match OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
+        match OpenOptions::new()
+            .access_mode(PIPE_CLIENT_ACCESS)
+            .open(PIPE_NAME)
+        {
             Ok(f) => break f,
             Err(e) if e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND) => {
                 return Err(IpcError::Unavailable);

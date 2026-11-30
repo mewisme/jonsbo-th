@@ -6,15 +6,19 @@
 
 mod chart;
 mod driver;
+mod instance;
 mod refresh;
 mod settings;
+mod tray;
 mod view;
 
 use jonsbo_th_core::config::Config;
 use jonsbo_th_core::ipc::{self, IpcError, Request, Response, RuntimeStatus};
 use jonsbo_th_core::smoothing::Smoothing;
 use settings::Theme;
-use slint::{ComponentHandle, SharedString, Timer, TimerMode};
+use slint::{CloseRequestResponse, ComponentHandle, SharedString, Timer, TimerMode};
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
@@ -91,6 +95,8 @@ fn apply_view(
     s.set_reachable(v.reachable);
     s.set_device_label(v.device_label.as_str().into());
     s.set_temp_text(v.temp_text.as_str().into());
+    s.set_unit_text(v.unit.into());
+    s.set_caption(v.caption.into());
     s.set_band(v.band);
     s.set_gauge_value(chart::gauge_arc(v.gauge_fraction).into());
     s.set_display_text(v.display_text.as_str().into());
@@ -192,6 +198,7 @@ fn spawn_worker(
             let mut config: Option<Config> = None;
             let mut history = chart::History::default();
             let mut polls = 0u32;
+            let mut history_kind = jonsbo_th_core::source::SourceKind::default();
             for job in rx {
                 match job {
                     Job::Poll => {
@@ -213,12 +220,17 @@ fn spawn_worker(
                             Err(_) => config = None,
                         }
                         let view = view::build(&status, driver::pawnio_installed(), now_ms());
-                        match (view.phase, view.temp_c) {
+                        if view.kind != history_kind {
+                            // Values of different units must never share a chart.
+                            history.clear();
+                            history_kind = view.kind;
+                        }
+                        match (view.phase, view.value) {
                             (Phase::Working, Some(t)) => history.push(t),
                             (Phase::Working | Phase::Loading | Phase::WaitingDisplay, _) => {}
                             _ => history.clear(),
                         }
-                        let spark = history.sparkline();
+                        let spark = history.sparkline(view.unit);
                         let hold = autostart_hold_until.load(Ordering::Relaxed) > now_ms();
                         let _ = ui.upgrade_in_event_loop(move |ui| {
                             apply_view(&ui, &view, spark.as_ref(), hold);
@@ -304,6 +316,11 @@ fn main() -> Result<(), slint::PlatformError> {
     if !ensure_elevated() {
         return Ok(());
     }
+    let instance = match instance::acquire() {
+        instance::Instance::Primary(p) => p,
+        // The running GUI was asked to show its window.
+        instance::Instance::AlreadyRunning => return Ok(()),
+    };
     let ui = AppWindow::new()?;
     let state = ui.global::<AppState>();
     state.set_version_text(format!("v{}", env!("CARGO_PKG_VERSION")).into());
@@ -339,7 +356,8 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
     });
-    state.on_autostart_toggled({
+    // Shared by the Settings switch and the tray menu.
+    let set_autostart: Rc<dyn Fn(bool)> = Rc::new({
         let (w, hold) = (ui.as_weak(), hold.clone());
         move |on| {
             hold.store(
@@ -351,6 +369,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 notify(&w, e);
             }
         }
+    });
+    state.on_autostart_toggled({
+        let set_autostart = set_autostart.clone();
+        move |on| set_autostart(on)
     });
     state.on_start_service({
         let w = ui.as_weak();
@@ -395,6 +417,61 @@ fn main() -> Result<(), slint::PlatformError> {
     state.on_open_driver_site(|| driver::open_url(driver::SITE_URL));
     state.on_open_github(|| driver::open_url(AUTHOR_GITHUB_URL));
 
+    let tray = Rc::new(RefCell::new(match tray::Tray::new() {
+        Ok(t) => Some(t),
+        Err(e) => {
+            eprintln!("tray unavailable: {e}");
+            None
+        }
+    }));
+    // Closing the window hides it to the tray; without a tray there is nothing to come back
+    // to, so closing quits.
+    ui.window().on_close_requested({
+        let has_tray = tray.borrow().is_some();
+        move || {
+            if !has_tray {
+                let _ = slint::quit_event_loop();
+            }
+            CloseRequestResponse::HideWindow
+        }
+    });
+
+    let tray_timer = Timer::default();
+    tray_timer.start(TimerMode::Repeated, Duration::from_millis(250), {
+        let (ui_weak, tray, tx) = (ui.as_weak(), tray.clone(), tx.clone());
+        let mut tick = 0u32;
+        move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            if instance.show_requested() {
+                show_window(&ui);
+            }
+            let mut guard = tray.borrow_mut();
+            let Some(t) = guard.as_mut() else { return };
+            for action in t.poll() {
+                match action {
+                    tray::Action::Open => show_window(&ui),
+                    tray::Action::Reconnect => {
+                        let _ = tx.try_send(Job::Reconnect);
+                    }
+                    tray::Action::ToggleAutostart => {
+                        let s = ui.global::<AppState>();
+                        let on = !s.get_autostart();
+                        s.set_autostart(on);
+                        set_autostart(on);
+                    }
+                    tray::Action::OpenLogs => open_logs(),
+                    tray::Action::Quit => {
+                        let _ = slint::quit_event_loop();
+                    }
+                }
+            }
+            tick = tick.wrapping_add(1);
+            if tick % 4 == 1 {
+                t.update(tray_shown(&ui));
+            }
+        }
+    });
+
     let timer = Timer::default();
     let poll = move || {
         if !inflight.swap(true, Ordering::AcqRel) && tx.try_send(Job::Poll).is_err() {
@@ -403,5 +480,37 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     poll();
     timer.start(TimerMode::Repeated, Duration::from_secs(1), poll);
-    ui.run()
+    ui.show()?;
+    let result = slint::run_event_loop_until_quit();
+    // Remove the icon now so no ghost icon is left in the notification area.
+    tray.borrow_mut().take();
+    result
+}
+
+fn show_window(ui: &AppWindow) {
+    let _ = ui.show();
+    ui.window().set_minimized(false);
+}
+
+/// What the tray should currently display, read from the UI state.
+fn tray_shown(ui: &AppWindow) -> tray::Shown {
+    let s = ui.global::<AppState>();
+    let text = s.get_temp_text();
+    let value = text
+        .parse::<f32>()
+        .ok()
+        .map(|v| v.round().clamp(0.0, 255.0) as u8);
+    let reading = format!("{}: {}{}", s.get_caption(), text, s.get_unit_text());
+    let pill = s.get_pill().to_string();
+    tray::Shown {
+        value,
+        band: s.get_band(),
+        tooltip: format!(
+            "Jonsbo TH - {}",
+            if value.is_some() { &reading } else { &pill }
+        ),
+        status_line: if value.is_some() { reading } else { pill },
+        reachable: s.get_reachable(),
+        autostart: s.get_autostart(),
+    }
 }

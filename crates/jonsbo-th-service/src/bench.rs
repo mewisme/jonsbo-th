@@ -1,7 +1,7 @@
 //! `bench`: measures sensor read latency (and, with `--write` and a typed YES, HID write latency).
 
 use crate::device::{self, Display};
-use crate::sensor::TemperatureProvider;
+use crate::source::Source;
 use hidapi::HidApi;
 use jonsbo_th_core::protocol::{self, REPORT_LEN};
 use std::time::{Duration, Instant};
@@ -30,13 +30,13 @@ pub fn bench(args: &[String]) -> i32 {
     let write = args.iter().any(|a| a == "--write");
     #[cfg(windows)]
     {
-        match crate::sensor::PawnIoIntelPackage::open() {
+        match crate::source::PawnIoIntelPackage::open() {
             Err(e) => println!("sensor: {e} (skipping sensor benchmark; run elevated)"),
             Ok(mut s) => {
                 let mut t = Vec::with_capacity(ITERATIONS);
                 for _ in 0..ITERATIONS {
                     let a = Instant::now();
-                    if s.read_celsius().is_err() {
+                    if s.read().is_err() {
                         println!("sensor read failed; aborting sensor benchmark");
                         break;
                     }

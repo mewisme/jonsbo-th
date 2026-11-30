@@ -6,7 +6,7 @@ licensed by its authors under the terms shown; the Jonsbo TH license does not re
 The Slint GUI toolkit is used under the Slint Royalty-free Desktop license
 (https://slint.dev/terms-and-conditions) with the attribution "Made with Slint".
 
-Licenses used: MIT License (196), Unicode License v3 (26), Apache License 2.0 (7), BSD 3-Clause "New" or "Revised" License (2), Boost Software License 1.0 (2), zlib License (2), BSD 2-Clause "Simplified" License (1)
+Licenses used: MIT License (199), Unicode License v3 (26), Apache License 2.0 (7), BSD 3-Clause "New" or "Revised" License (2), Boost Software License 1.0 (2), zlib License (2), BSD 2-Clause "Simplified" License (1)
 
 --------------------------------------------------------------------------------
 Apache License 2.0
@@ -1462,6 +1462,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 --------------------------------------------------------------------------------
 Used by:
+  - keyboard-types 0.7.0 (https://github.com/pyfisch/keyboard-types)
   - keyboard-types 0.8.3 (https://github.com/rust-windowing/keyboard-types)
 Copyright (c) 2017 Pyfisch
 
@@ -2750,7 +2751,9 @@ SOFTWARE.
 MIT License
 --------------------------------------------------------------------------------
 Used by:
+  - muda 0.19.3 (https://github.com/tauri-apps/muda)
   - muda 0.21.2 (https://github.com/tauri-apps/muda)
+  - tray-icon 0.24.2 (https://github.com/tauri-apps/tray-icon)
 MIT License
 
 Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
@@ -2805,9 +2808,9 @@ SOFTWARE.
 MIT License
 --------------------------------------------------------------------------------
 Used by:
-  - jonsbo_th 0.1.0
-  - jonsbo_th_config 0.1.0
-  - jonsbo_th_core 0.1.0
+  - jonsbo-th-core 0.1.0
+  - jonsbo-th-gui 0.1.0
+  - jonsbo-th-service 0.1.0
   - accesskit 0.25.0 (https://github.com/AccessKit/accesskit)
   - accesskit_consumer 0.39.0 (https://github.com/AccessKit/accesskit)
   - accesskit_windows 0.35.0 (https://github.com/AccessKit/accesskit)

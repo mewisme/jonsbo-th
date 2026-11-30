@@ -34,15 +34,15 @@ export component Gauge inherits Rectangle {
         alignment: center;
         spacing: 2px;
         Text {
-            text: AppState.temp-text == "--" ? "--" : AppState.temp-text + "\u{b0}C";
+            text: AppState.temp-text == "--" ? "--" : AppState.temp-text + AppState.unit-text;
             font-size: 44px;
             font-weight: 600;
             color: Palette.foreground;
             horizontal-alignment: center;
-            accessible-label: "CPU package temperature " + (AppState.temp-text == "--" ? "unavailable" : AppState.temp-text + " degrees Celsius");
+            accessible-label: AppState.caption + " " + (AppState.temp-text == "--" ? "unavailable" : AppState.temp-text + " " + AppState.unit-text);
         }
         Text {
-            text: "CPU Package";
+            text: AppState.caption;
             color: Palette.foreground;
             opacity: 0.7;
             horizontal-alignment: center;

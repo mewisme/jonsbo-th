@@ -87,6 +87,7 @@ pub use pipe::{StopEvent, serve};
 mod pipe {
     use super::*;
     use std::io;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use windows::Win32::Foundation::{
         CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL,
         LocalFree, WAIT_OBJECT_0,
@@ -96,22 +97,30 @@ mod pipe {
     };
     use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
     use windows::Win32::Storage::FileSystem::{
-        FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FlushFileBuffers, PIPE_ACCESS_DUPLEX,
-        ReadFile, WriteFile,
+        FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile,
+        WriteFile,
     };
     use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
     use windows::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
-        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+        ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+        PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
     };
     use windows::Win32::System::Threading::{
-        CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects,
+        CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
     };
     use windows::core::{PCWSTR, w};
 
-    /// SYSTEM and Administrators full control; interactive users read/write.
-    const PIPE_SDDL: PCWSTR = w!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)");
+    /// SYSTEM and Administrators full control. Interactive users may read and write data
+    /// (0x12008B: READ_DATA, WRITE_DATA, READ_EA, READ_ATTRIBUTES, READ_CONTROL, SYNCHRONIZE)
+    /// but not create pipe instances (FILE_APPEND_DATA / FILE_CREATE_PIPE_INSTANCE, 0x4):
+    /// with several instances alive, that right would let any user plant a rogue server.
+    /// Clients must therefore open the pipe with exactly these rights, not GENERIC_WRITE.
+    /// The owner (whoever runs the server: SYSTEM for the service, the developer for a foreground
+    /// run) keeps full control so it can create the further instances itself.
+    const PIPE_SDDL: PCWSTR = w!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)(A;;0x12008B;;;IU)");
     const READ_TIMEOUT_MS: u32 = 2000;
+    /// Clients served at once; further ones are dropped so a flood cannot exhaust threads.
+    const MAX_CONNECTIONS: usize = 8;
 
     /// Manual-reset event that interrupts the server.
     pub struct StopEvent(HANDLE);
@@ -126,6 +135,11 @@ mod pipe {
             unsafe { CreateEventW(None, true, false, None) }
                 .map(Self)
                 .map_err(io::Error::other)
+        }
+
+        fn is_set(&self) -> bool {
+            // SAFETY: handle is valid for the lifetime of `self`.
+            unsafe { WaitForSingleObject(self.0, 0) == WAIT_OBJECT_0 }
         }
 
         pub fn signal(&self) {
@@ -145,10 +159,25 @@ mod pipe {
         }
     }
 
-    struct Conn<'a> {
+    /// Owns one pipe instance and the event used for its overlapped I/O.
+    struct Conn {
         pipe: HANDLE,
         io_event: HANDLE,
-        stop: &'a StopEvent,
+        stop: Arc<StopEvent>,
+    }
+
+    // SAFETY: both fields are plain kernel handles, valid from any thread; a `Conn` is only
+    // ever used by one thread at a time.
+    unsafe impl Send for Conn {}
+
+    impl Drop for Conn {
+        fn drop(&mut self) {
+            // SAFETY: both handles are owned by `self` and closed exactly once.
+            unsafe {
+                let _ = CloseHandle(self.io_event);
+                let _ = CloseHandle(self.pipe);
+            }
+        }
     }
 
     enum Wait {
@@ -158,7 +187,25 @@ mod pipe {
         Failed(windows::core::Error),
     }
 
-    impl Conn<'_> {
+    impl Conn {
+        fn new(pipe: HANDLE, stop: Arc<StopEvent>) -> io::Result<Self> {
+            // SAFETY: plain event creation.
+            match unsafe { CreateEventW(None, true, false, None) } {
+                Ok(io_event) => Ok(Self {
+                    pipe,
+                    io_event,
+                    stop,
+                }),
+                Err(e) => {
+                    // SAFETY: `pipe` is a fresh handle nobody else owns.
+                    unsafe {
+                        let _ = CloseHandle(pipe);
+                    }
+                    Err(io::Error::other(e))
+                }
+            }
+        }
+
         /// Waits for a pending overlapped op; cancels it on timeout or stop.
         fn finish(&self, ov: &mut OVERLAPPED, timeout: u32) -> Wait {
             let handles = [self.io_event, self.stop.0];
@@ -190,6 +237,18 @@ mod pipe {
                 ..Default::default()
             }
         }
+
+        /// Waits (briefly) for the client to close so our last reply is not discarded when
+        /// the instance is closed. Bounded, and interrupted by the stop event.
+        fn drain(&mut self) {
+            let mut buf = [0u8; 256];
+            for _ in 0..16 {
+                match self.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+        }
     }
 
     fn map(w: Wait) -> io::Result<usize> {
@@ -202,7 +261,7 @@ mod pipe {
         }
     }
 
-    impl Read for Conn<'_> {
+    impl Read for Conn {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             let mut ov = self.new_overlapped();
             // SAFETY: buffer and `ov` outlive the operation; `finish` waits or cancels it.
@@ -218,7 +277,7 @@ mod pipe {
         }
     }
 
-    impl Write for Conn<'_> {
+    impl Write for Conn {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
             let mut ov = self.new_overlapped();
             // SAFETY: as in `read`.
@@ -237,7 +296,9 @@ mod pipe {
         }
     }
 
-    fn create_pipe() -> io::Result<HANDLE> {
+    /// Creates one instance of the pipe. The first one claims the name exclusively; later
+    /// ones join it (users cannot create instances: see `PIPE_SDDL`).
+    fn create_pipe(first: bool) -> io::Result<HANDLE> {
         let mut sd = PSECURITY_DESCRIPTOR::default();
         // SAFETY: valid SDDL literal; `sd` receives a LocalAlloc'd descriptor freed below.
         unsafe {
@@ -254,13 +315,17 @@ mod pipe {
             lpSecurityDescriptor: sd.0,
             bInheritHandle: false.into(),
         };
+        let mut open_mode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
+        if first {
+            open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+        }
         // SAFETY: `sa` and the descriptor are live for the call; the kernel copies them.
         let h = unsafe {
             CreateNamedPipeW(
                 w!(r"\\.\pipe\JonsboTH"),
-                PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                open_mode,
                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                1,
+                PIPE_UNLIMITED_INSTANCES,
                 8192,
                 8192,
                 0,
@@ -278,49 +343,90 @@ mod pipe {
         }
     }
 
-    /// Serves clients one at a time until `stop` is signalled.
+    enum Accepted {
+        Client,
+        Stopped,
+    }
+
+    /// Waits for a client to connect to `conn`, or for the stop event.
+    fn accept(conn: &mut Conn) -> io::Result<Accepted> {
+        let mut ov = conn.new_overlapped();
+        // SAFETY: `ov` is live until `finish` returns.
+        let r = unsafe { ConnectNamedPipe(conn.pipe, Some(&mut ov)) };
+        match r {
+            Ok(()) => Ok(Accepted::Client),
+            Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => Ok(Accepted::Client),
+            Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
+                match conn.finish(&mut ov, INFINITE) {
+                    Wait::Done(_) => Ok(Accepted::Client),
+                    Wait::Stopped => Ok(Accepted::Stopped),
+                    Wait::Timeout => Err(io::ErrorKind::TimedOut.into()),
+                    Wait::Failed(e) => Err(io::Error::other(e)),
+                }
+            }
+            Err(e) => Err(io::Error::other(e)),
+        }
+    }
+
+    /// Serves clients concurrently (one thread each, at most [`MAX_CONNECTIONS`]) until
+    /// `stop` is signalled, then waits for the sessions to end.
     pub fn serve(backend: Arc<dyn Backend>, stop: Arc<StopEvent>) -> io::Result<()> {
-        let pipe = create_pipe()?;
-        // SAFETY: plain event creation.
-        let io_event =
-            unsafe { CreateEventW(None, true, false, None) }.map_err(io::Error::other)?;
-        let mut conn = Conn {
-            pipe,
-            io_event,
-            stop: &stop,
-        };
+        let active = Arc::new(AtomicUsize::new(0));
+        let mut sessions: Vec<std::thread::JoinHandle<()>> = Vec::new();
+        let mut first = true;
         let result = loop {
-            let mut ov = conn.new_overlapped();
-            // SAFETY: `ov` is live until `finish` returns.
-            let r = unsafe { ConnectNamedPipe(pipe, Some(&mut ov)) };
-            let connected = match r {
-                Ok(()) => true,
-                Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => true,
-                Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
-                    match conn.finish(&mut ov, INFINITE) {
-                        Wait::Done(_) => true,
-                        Wait::Stopped => break Ok(()),
-                        _ => false,
+            let pipe = match create_pipe(first) {
+                Ok(h) => h,
+                // Another process owns the name: nothing to serve.
+                Err(e) if first => break Err(e),
+                Err(e) => {
+                    log::warn!("cannot create a pipe instance: {e}");
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    if stop.is_set() {
+                        break Ok(());
                     }
+                    continue;
                 }
-                Err(e) => break Err(io::Error::other(e)),
             };
-            if connected {
-                serve_connection(&mut conn, backend.as_ref());
-                // SAFETY: pipe handle valid; drain pending output before disconnecting.
-                unsafe {
-                    let _ = FlushFileBuffers(pipe);
+            first = false;
+            let mut conn = match Conn::new(pipe, stop.clone()) {
+                Ok(c) => c,
+                Err(e) => break Err(e),
+            };
+            match accept(&mut conn) {
+                Ok(Accepted::Stopped) => break Ok(()),
+                Ok(Accepted::Client) => {}
+                Err(e) => {
+                    // A client that vanished while connecting; the instance is just dropped.
+                    log::debug!("pipe accept failed: {e}");
+                    continue;
                 }
             }
-            // SAFETY: pipe handle valid; makes the instance available to the next client.
-            unsafe {
-                let _ = DisconnectNamedPipe(pipe);
+            if active.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
+                active.fetch_sub(1, Ordering::AcqRel);
+                log::warn!("too many pipe clients; dropping one");
+                continue;
+            }
+            sessions.retain(|h| !h.is_finished());
+            let (backend, active_for_thread) = (backend.clone(), active.clone());
+            let spawned = std::thread::Builder::new()
+                .name("ipc-session".into())
+                .spawn(move || {
+                    let mut conn = conn;
+                    serve_connection(&mut conn, backend.as_ref());
+                    conn.drain();
+                    active_for_thread.fetch_sub(1, Ordering::AcqRel);
+                });
+            match spawned {
+                Ok(h) => sessions.push(h),
+                Err(e) => {
+                    active.fetch_sub(1, Ordering::AcqRel);
+                    log::warn!("cannot start a pipe session thread: {e}");
+                }
             }
         };
-        // SAFETY: both handles owned here and closed once.
-        unsafe {
-            let _ = CloseHandle(io_event);
-            let _ = CloseHandle(pipe);
+        for h in sessions {
+            let _ = h.join();
         }
         result
     }
@@ -340,9 +446,10 @@ mod tests {
                 service_version: "t".into(),
                 device: None::<DeviceSummary>,
                 connected: false,
-                temp_c: None,
-                sensor_provider: "x".into(),
-                sensor_ok: false,
+                source: jonsbo_th_core::source::SourceKind::default(),
+                value: None,
+                source_name: "x".into(),
+                source_ok: false,
                 last_update_unix_ms: None,
                 last_error: None,
                 config_error: None,

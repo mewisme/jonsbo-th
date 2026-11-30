@@ -15,14 +15,14 @@ pub struct DeviceProfile {
     pub name: &'static str,
     pub pid: u16,
     /// Highest value the two-digit display can show.
-    pub display_max_c: u8,
+    pub display_max: u8,
 }
 
 /// Supported devices. TH-240 and TH-360 are indistinguishable over USB.
 pub const PROFILES: &[DeviceProfile] = &[DeviceProfile {
     name: "Jonsbo TH-240/TH-360",
     pid: 0x2007,
-    display_max_c: 99,
+    display_max: 99,
 }];
 
 /// Returns the profile only when VID, PID, usage page and usage all match.
@@ -38,13 +38,13 @@ pub fn profile_for(
     PROFILES.iter().find(|p| p.pid == pid)
 }
 
-/// Fills `buf` with the output report for `temp_c` (saturating at the profile maximum).
-pub fn encode(buf: &mut [u8; REPORT_LEN], temp_c: u8, profile: &DeviceProfile) {
+/// Fills `buf` with the output report for `value` (saturating at the profile maximum).
+pub fn encode(buf: &mut [u8; REPORT_LEN], value: u8, profile: &DeviceProfile) {
     buf.fill(0);
     // buf[0] is the report-ID prefix (0). Payload starts at buf[1].
     buf[2] = 0x01;
     buf[3] = 0x02;
-    buf[4] = temp_c.min(profile.display_max_c);
+    buf[4] = value.min(profile.display_max);
     // buf[5] hundredths = 0, buf[6] unit = 0 (°C), buf[16] unit copy = 0.
 }
 
@@ -53,13 +53,13 @@ pub fn encode(buf: &mut [u8; REPORT_LEN], temp_c: u8, profile: &DeviceProfile) {
 pub struct OutOfRange;
 
 /// Rounds half-up and saturates at the profile maximum. Never wraps.
-pub fn to_display_c(celsius: f32, profile: &DeviceProfile) -> Result<u8, OutOfRange> {
-    if celsius.is_nan() || celsius < 0.0 {
+pub fn to_display_value(value: f32, profile: &DeviceProfile) -> Result<u8, OutOfRange> {
+    if value.is_nan() || value < 0.0 {
         return Err(OutOfRange);
     }
-    let rounded = (celsius + 0.5).floor();
-    Ok(if rounded >= f32::from(profile.display_max_c) {
-        profile.display_max_c
+    let rounded = (value + 0.5).floor();
+    Ok(if rounded >= f32::from(profile.display_max) {
+        profile.display_max
     } else {
         rounded as u8
     })
@@ -172,14 +172,14 @@ mod tests {
 
     #[test]
     fn display_conversion() {
-        assert_eq!(to_display_c(41.5, P), Ok(42));
-        assert_eq!(to_display_c(41.49, P), Ok(41));
-        assert_eq!(to_display_c(0.0, P), Ok(0));
-        assert_eq!(to_display_c(98.6, P), Ok(99));
-        assert_eq!(to_display_c(150.0, P), Ok(99));
-        assert_eq!(to_display_c(f32::INFINITY, P), Ok(99));
-        assert_eq!(to_display_c(f32::NAN, P), Err(OutOfRange));
-        assert_eq!(to_display_c(-1.0, P), Err(OutOfRange));
+        assert_eq!(to_display_value(41.5, P), Ok(42));
+        assert_eq!(to_display_value(41.49, P), Ok(41));
+        assert_eq!(to_display_value(0.0, P), Ok(0));
+        assert_eq!(to_display_value(98.6, P), Ok(99));
+        assert_eq!(to_display_value(150.0, P), Ok(99));
+        assert_eq!(to_display_value(f32::INFINITY, P), Ok(99));
+        assert_eq!(to_display_value(f32::NAN, P), Err(OutOfRange));
+        assert_eq!(to_display_value(-1.0, P), Err(OutOfRange));
     }
 
     #[test]
