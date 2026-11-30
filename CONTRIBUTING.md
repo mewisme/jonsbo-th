@@ -13,7 +13,7 @@ Thanks for helping. Bug reports, hardware reports (other CPUs, TH-240) and pull 
 - **Never fabricate readings.** No fresh sample means no frame.
 - **Hardware writes stay minimal.** Only the validated 64-byte report; no new HID traffic without hardware evidence.
 - **No GPL code.** The protocol is documented from facts only; see [licenses](docs/licenses.md).
-- Keep the service crate free of Slint.
+- Keep `jonsbo-th-core` and `jonsbo-th-engine` free of Slint.
 - Claims about hardware need evidence in [hardware validation](docs/hardware-validation.md).
 
 ## Workflow

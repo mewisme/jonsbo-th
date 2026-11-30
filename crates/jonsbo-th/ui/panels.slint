@@ -1,0 +1,179 @@
+import { Button, Palette } from "std-widgets.slint";
+import { CheckBox } from "std-widgets.slint";
+import { AppState, Tone } from "state.slint";
+import { Field } from "components.slint";
+
+// Shown instead of the gauge while the PawnIO driver is not installed. Closes by itself
+// once the driver is detected.
+export component DriverSetup inherits VerticalLayout {
+    spacing: 12px;
+    alignment: start;
+    Text {
+        text: "PawnIO driver required";
+        font-size: 20px;
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+    Text {
+        text: "Jonsbo TH reads the CPU temperature through the signed third-party PawnIO driver. It is not bundled with this app. Install it with either option below; this page closes automatically once the driver is detected.";
+        color: Palette.foreground;
+        opacity: 0.8;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        CheckBox {
+            checked <=> AppState.license-accepted;
+            accessible-label: "I have read the PawnIO license and terms at pawnio.eu and accept installing this driver";
+        }
+        Text {
+            text: "I have read the PawnIO license and terms at pawnio.eu and accept installing this driver.";
+            color: Palette.foreground;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        text: "Option 1: winget";
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+    Rectangle {
+        border-width: 1px;
+        border-color: Palette.border;
+        border-radius: 6px;
+        background: Palette.alternate-background;
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 12px;
+            Text {
+                text: AppState.driver-command;
+                font-family: "Consolas";
+                color: Palette.foreground;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: "Copy command";
+                primary: true;
+                enabled: AppState.license-accepted;
+                accessible-label: "Copy the winget install command";
+                clicked => { AppState.copy-driver-command(); }
+            }
+        }
+    }
+    Text {
+        text: "Option 2: download";
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        Button {
+            text: "Open pawnio.eu";
+            enabled: AppState.license-accepted;
+            accessible-label: "Open the PawnIO download page";
+            clicked => { AppState.open-driver-site(); }
+        }
+        Text {
+            text: AppState.notice;
+            color: Palette.foreground;
+            opacity: 0.8;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Something is wrong and the user can act on it.
+export component ProblemCard inherits Rectangle {
+    border-width: 1px;
+    border-radius: 8px;
+    border-color: AppState.tone == 1 ? Tone.warn : Tone.bad;
+    background: Palette.alternate-background;
+    accessible-role: groupbox;
+    accessible-label: AppState.problem-title;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+        Text {
+            text: AppState.problem-title;
+            font-size: 15px;
+            font-weight: 600;
+            color: Palette.foreground;
+            wrap: word-wrap;
+        }
+        if AppState.problem-body != "": Text {
+            text: AppState.problem-body;
+            color: Palette.foreground;
+            opacity: 0.85;
+            wrap: word-wrap;
+        }
+        if AppState.problem-steps != "": Text {
+            text: AppState.problem-steps;
+            color: Palette.foreground;
+            opacity: 0.85;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            if AppState.phase == "waiting": Button {
+                text: "Try again";
+                accessible-label: "Look for the display again";
+                clicked => { AppState.reconnect(); }
+            }
+        }
+    }
+}
+
+// Technical information and maintenance actions, kept off the main page.
+export component DetailsPanel inherits VerticalLayout {
+    spacing: 10px;
+    alignment: start;
+    Text {
+        text: "Details";
+        font-size: 20px;
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+    Field { label: "Sensor"; value: AppState.sensor; }
+    Field { label: "Device IDs"; value: AppState.usb-ids; }
+    Field { label: "Product"; value: AppState.product; }
+    Field { label: "Device path"; value: AppState.device-path; }
+    Field { label: "Last update"; value: AppState.updated-text; }
+    Field { label: "Last error"; value: AppState.last-error; }
+    HorizontalLayout {
+        spacing: 8px;
+        Button {
+            text: "Reconnect display";
+            preferred-width: 150px;
+            horizontal-stretch: 1;
+            accessible-label: "Reconnect the display and sensor";
+            clicked => { AppState.reconnect(); }
+        }
+        Button {
+            text: "Open log folder";
+            preferred-width: 150px;
+            horizontal-stretch: 1;
+            accessible-label: "Open the log folder";
+            clicked => { AppState.open-logs(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Button {
+            text: "Copy diagnostics";
+            preferred-width: 150px;
+            horizontal-stretch: 1;
+            accessible-label: "Copy a diagnostics report to the clipboard";
+            clicked => { AppState.copy-diagnostics(); }
+        }
+    }
+    Text {
+        text: AppState.notice;
+        color: Palette.foreground;
+        opacity: 0.8;
+    }
+}

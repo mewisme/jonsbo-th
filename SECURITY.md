@@ -13,9 +13,9 @@ Include the version, Windows build, steps to reproduce and the impact you expect
 
 ## Scope
 
-The service runs as LocalSystem and talks to a kernel driver and a USB device, so these are in scope:
+Jonsbo TH runs elevated and talks to a kernel driver and a USB device, so these are in scope:
 
-- privilege escalation through the service, installer, named pipe or `%ProgramData%\JonsboTH`;
+- privilege escalation through the installer, the sign-in task, the trusted-install checks or `%ProgramData%\JonsboTH`;
 - any path that makes the project write to hardware outside the validated HID report;
 - tampering with configuration by users who should not have that right.
 

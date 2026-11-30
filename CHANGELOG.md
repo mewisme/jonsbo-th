@@ -10,18 +10,20 @@ First release.
 
 ### Added
 
-- Windows Service `jonsbo-th-service` that reads the Intel CPU package temperature through the PawnIO `IntelMSR` module and drives the Jonsbo TH-240 / TH-360 display (USB `5131:2007`).
-- Display sources `cpu_temp` and `cpu_usage`, switchable at runtime.
-- Optional single-window GUI `jonsbo-th-gui` with status line, five-minute history ring, update interval, smoothing, theme, diagnostics copy and a tray icon.
-- "Service starts with Windows" and "Open this app at sign-in" settings; the latter (also an installer task) opens the GUI minimized in the tray through a scheduled task.
-- Command-line tool: `install`, `uninstall`, `start`, `stop`, `restart`, `status`, `autostart`, `run`, `probe`, `bench`.
-- All-users installer and portable zip with SHA-256 checksums and build-provenance attestation.
-- Fail-closed hardening: validated HID descriptor before any write, no fabricated readings, restricted pipe and data-directory ACLs.
+- One resident tray app, `jonsbo-th.exe`, that reads the Intel CPU package temperature through the PawnIO `IntelMSR` module and drives the Jonsbo TH-240 / TH-360 display (USB `5131:2007`). A dedicated display thread owns the sensor, HID and config writes; no Windows service, no second process.
+- Display sources `cpu_temp` and `cpu_usage`, switchable at runtime through `config.toml`.
+- Single-window settings UI with status line, five-minute history ring, update interval, smoothing, theme, *Reconnect display*, *Open log folder*, *Copy diagnostics* and a tray icon with the live value. Closing the window hides it; tray **Quit** stops the app.
+- "Open this app at sign-in" setting (also an installer task): a Task Scheduler task starts the app hidden in the tray, registered through the Task Scheduler COM API and only from the trusted installation in `C:\Program Files\JonsboTH`.
+- Sleep/resume handling through a power-notification callback: HID and PawnIO handles are released on suspend and reopened on resume.
+- Command-line modes in the same executable: `--minimized`, `--autostart on|off`, `probe`, `probe --write-test`, `bench`, `bench --write`, `--help`, and a hardware-free `--dry-run --mock-temp --data-dir` development mode.
+- All-users installer (fixed to `C:\Program Files\JonsboTH`) and portable zip with SHA-256 checksums and build-provenance attestation. The installer stops and removes an old `JonsboTH` service if it finds one.
+- Fail-closed hardening: validated HID descriptor before any write, no fabricated readings, machine-wide single-instance lock, and refusal to use a `%ProgramData%\JonsboTH` folder, `logs` folder, config or log file that is a link, has several hard links, has an untrusted owner or is writable by non-administrators.
 
 ### Known limitations
 
-- Verified end to end only on a TH-360 with an Intel Core i5-14600K; TH-240 and other CPUs are untested. Intel only.
-- Sleep/resume, reboot without login and long soak runs are not yet validated ([log](docs/hardware-validation.md)).
+- Verified end to end only on a TH-360 with an Intel Core i5-14600K, and only with the earlier two-process design. The one-process app is covered by unit tests, but real install/upgrade/uninstall, the logon trigger, sleep/resume and the physical display have not been re-run ([log](docs/hardware-validation.md)). TH-240 and other CPUs are untested. Intel only.
+- Nothing updates the display before sign-in, after sign-out or after **Quit**; the display keeps showing its last digits (not hardware-verified).
+- Long soak runs are not yet validated.
 - `transmit_ms` must stay between 200 and 250 ms; 300 ms and 500 ms flicker on the TH-360.
 
 [Unreleased]: https://github.com/mewisme/jonsbo-th/compare/v0.1.0...HEAD

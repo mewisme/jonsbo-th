@@ -1,0 +1,178 @@
+import { Switch, Palette } from "std-widgets.slint";
+import { AppState, Tone } from "state.slint";
+import { StatusPill, Segmented, SettingRow, LinkButton } from "components.slint";
+import { Gauge, Sparkline } from "gauge.slint";
+import { DriverSetup, ProblemCard, DetailsPanel } from "panels.slint";
+
+export { AppState }
+
+export component AppWindow inherits Window {
+    title: "Jonsbo TH";
+    icon: @image-url("../../../assets/logo/icon-256.png");
+    min-width: 420px;
+    max-width: 420px;
+    min-height: 620px;
+    preferred-height: 690px;
+
+    property <int> theme: AppState.theme-index;
+    property <bool> show-gauge: AppState.phase == "loading" || AppState.phase == "working" || AppState.phase == "waiting";
+    property <bool> show-problem: AppState.phase == "waiting" || AppState.phase == "sensor";
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme == 1 ? ColorScheme.light : root.theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+    init => { root.apply-theme(); }
+    changed theme => { root.apply-theme(); }
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 16px;
+
+        // Header: one sentence that says whether everything is fine.
+        HorizontalLayout {
+            spacing: 12px;
+            StatusPill {
+                text: AppState.pill;
+                tone: Tone.of(AppState.tone);
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: AppState.device-label;
+                color: Palette.foreground;
+                opacity: 0.7;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+        }
+
+        if AppState.details-open: DetailsPanel {
+            vertical-stretch: 1;
+        }
+
+        if !AppState.details-open: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 14px;
+            alignment: start;
+
+            if AppState.phase == "driver": DriverSetup { }
+
+            if root.show-gauge: VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    alignment: center;
+                    Gauge { }
+                }
+                if AppState.display-text != "": Text {
+                    text: AppState.display-text;
+                    color: Palette.foreground;
+                    opacity: 0.7;
+                    horizontal-alignment: center;
+                }
+            }
+
+            if AppState.phase == "working" && AppState.chart-commands != "": Rectangle {
+                height: 80px;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 8px;
+                background: Palette.alternate-background;
+                Text {
+                    x: 12px;
+                    y: 6px;
+                    text: AppState.chart-span;
+                    font-size: 11px;
+                    color: Palette.foreground;
+                    opacity: 0.6;
+                }
+                Text {
+                    x: parent.width - self.width - 12px;
+                    y: 6px;
+                    text: AppState.chart-range;
+                    font-size: 11px;
+                    color: Palette.foreground;
+                    opacity: 0.6;
+                }
+                Sparkline {
+                    x: 3px;
+                    y: 26px;
+                }
+            }
+
+            if root.show-problem: ProblemCard { }
+
+            // Settings: saved as soon as they change.
+            VerticalLayout {
+                spacing: 12px;
+                Text {
+                    text: "SETTINGS";
+                    font-size: 11px;
+                    color: Palette.foreground;
+                    opacity: 0.6;
+                }
+                SettingRow {
+                    label: "Update interval";
+                    Segmented {
+                        width: 250px;
+                        label: "Update interval";
+                        model: ["0.5 s", "1 s", "2 s", "5 s"];
+                        current-index <=> AppState.refresh-index;
+                        selected(i) => { AppState.refresh-changed(i); }
+                    }
+                }
+                SettingRow {
+                    label: "Smoothing";
+                    Segmented {
+                        label: "Smoothing";
+                        model: ["Off", "Light", "Medium"];
+                        current-index <=> AppState.smoothing-index;
+                        selected(i) => { AppState.smoothing-changed(i); }
+                    }
+                }
+                SettingRow {
+                    label: "Open this app at sign-in";
+                    enabled: AppState.signin-available && !AppState.signin-busy;
+                    Switch {
+                        checked <=> AppState.open-at-signin;
+                        enabled: AppState.signin-available && !AppState.signin-busy;
+                        accessible-label: "Open this app minimized in the tray when you sign in";
+                        toggled => { AppState.open-at-signin-toggled(self.checked); }
+                    }
+                }
+                SettingRow {
+                    label: "Theme";
+                    Segmented {
+                        label: "Theme";
+                        model: ["System", "Light", "Dark"];
+                        current-index <=> AppState.theme-index;
+                        selected(i) => { AppState.theme-changed(i); }
+                    }
+                }
+            }
+        }
+
+        // Footer
+        Rectangle {
+            height: 1px;
+            background: Palette.border;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            LinkButton {
+                text: AppState.details-open ? "< Back" : "Details >";
+                clicked => { AppState.details-open = !AppState.details-open; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: AppState.version-text + " \u{b7} Made by Mew";
+                color: Palette.foreground;
+                opacity: 0.6;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            LinkButton {
+                text: "GitHub";
+                clicked => { AppState.open-github(); }
+            }
+        }
+    }
+}

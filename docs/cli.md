@@ -1,40 +1,44 @@
 # CLI reference
 
-`jonsbo-th-service.exe` is both the Windows service and its command-line tool.
+`jonsbo-th.exe` is the tray app and its command-line tool. It is a GUI-subsystem program: CLI modes attach to the parent console, so output works in a terminal and redirects normally.
+
+Exit codes: `0` success, `1` runtime or permission error, `2` bad arguments. Unknown or extra tokens are errors.
 
 | Command | Elevation | Purpose |
 |---|---|---|
-| `install` / `uninstall` | yes | Register / remove the service |
-| `start` / `stop` / `restart` | yes | Control the service |
-| `status` | no | Show state and start type |
-| `autostart on\|off` | yes | Automatic or manual start |
-| `run [--mock-temp C] [--dry-run]` | admin for the real sensor | Foreground mode; `--dry-run` prints frames and never touches hardware |
-| `probe` | no | List HID interfaces, validate the descriptor, read the sensor; **never writes** |
-| `probe --write-test` | no | Send 42, 0, 99, 100 to a validated device after typing `YES` |
-| `bench [--write]` | admin for sensor | Latency measurement; `--write` needs `YES` |
+| `jonsbo-th.exe [--minimized]` | yes (a manual launch re-launches itself through UAC) | Run the app; `--minimized` starts hidden in the tray and never prompts |
+| `--autostart on\|off` | yes | Register or remove the sign-in task, then exit. Installed copy in `C:\Program Files\JonsboTH` only; elsewhere it exits 1 |
+| `probe` | only for the sensor reads | List HID interfaces, validate the descriptor, read the sensor three times; **never writes** |
+| `probe --write-test` | yes for the sensor | Send 42, 0, 99, 100 to a validated device after typing `YES` |
+| `bench [--write]` | yes for the sensor | Sensor latency; `--write` measures HID write latency and needs `YES` |
+| `--help` | no | Usage |
 
 > [!CAUTION]
-> `probe --write-test` and `bench --write` write to the display. Stop the service first, otherwise both write at once and the observation is meaningless.
+> `probe --write-test` and `bench --write` write to the display. They take the machine-wide `Global\JonsboTH.Instance` lock first, so **Quit** the tray app (and the official Jonsbo app) before running them; otherwise they refuse.
 
-## GUI switches
+## Development mode
 
-`jonsbo-th-gui.exe` accepts two switches:
+For hardware-free runs:
 
-| Switch | Purpose |
-|---|---|
-| `--minimized` | Start hidden in the tray (what the sign-in task uses) |
-| `--autostart on\|off` | Register or remove the sign-in task, then exit (elevated) |
+```text
+jonsbo-th.exe [--minimized] --dry-run --mock-temp <0..99> --data-dir <existing dir>
+```
+
+All three flags go together. The app uses a fixed temperature, logs each distinct frame to `<dir>\logs\jonsbo_th.log`, and never opens HID or PawnIO. It needs no administrator rights and does not re-launch itself, uses its own instance names (`Local\JonsboTH.Tray.Mock`), keeps config, log and theme inside the given directory (`source` must be `cpu_temp`) and disables the sign-in switch.
+
+`JONSBO_TH_LOG=debug|trace` raises log verbosity in any mode.
 
 ## Examples
 
 ```powershell
-# Is it running?
-jonsbo-th-service status
-
-# See the GUI against a fake sensor, no hardware involved
-jonsbo-th-service run --mock-temp 55 --dry-run
-$env:JONSBO_TH_GUI_NO_ELEVATE = "1"; .\jonsbo-th-gui.exe
-
 # Check that the display and driver are visible (read-only)
-jonsbo-th-service probe
+jonsbo-th.exe probe
+
+# Run the app against a fake sensor, no hardware involved
+$d = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
+New-Item -ItemType Directory $d | Out-Null
+.\jonsbo-th.exe --dry-run --mock-temp 55 --data-dir $d
+
+# Remove the sign-in task (elevated, installed copy)
+& "C:\Program Files\JonsboTH\jonsbo-th.exe" --autostart off
 ```

@@ -51,14 +51,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - run: cargo build --workspace --release
+      - run: cargo build --locked --workspace --release
 
       - name: Portable zip
         shell: pwsh
         run: |
           $v = "${{ steps.ver.outputs.version }}"
+          Remove-Item -Recurse -Force dist/portable -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force dist/portable | Out-Null
-          Copy-Item target/release/jonsbo-th-service.exe, target/release/jonsbo-th-gui.exe, README.md, CHANGELOG.md, LICENSE, NOTICE, installer/THIRD-PARTY-NOTICES.txt, installer/LICENSE-Slint-Royalty-free-2.0.md dist/portable
+          Copy-Item target/release/jonsbo-th.exe, README.md, CHANGELOG.md, LICENSE, NOTICE, installer/THIRD-PARTY-NOTICES.txt, installer/LICENSE-Slint-Royalty-free-2.0.md dist/portable
           Copy-Item assets/pawnio/LICENSE dist/portable/LICENSE-IntelMSR-LGPL-2.1
           Compress-Archive -Path dist/portable/* -DestinationPath "dist/jonsbo_th-$v-portable.zip"
 

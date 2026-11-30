@@ -1,0 +1,46 @@
+[package]
+name = "jonsbo-th"
+description = "Jonsbo TH: tray app that sends the CPU temperature or usage to a Jonsbo TH display"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "jonsbo-th"
+path = "src/main.rs"
+
+[dependencies]
+hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+jonsbo-th-core = { path = "../jonsbo-th-core" }
+jonsbo-th-engine = { path = "../jonsbo-th-engine" }
+log = "0.4.35"
+raw-window-handle = "0.6"
+serde = { version = "1.0.229", features = ["derive"] }
+tempfile = "3.27.0"
+toml = "1.2.2"
+slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "renderer-software", "accessibility", "compat-1-2", "raw-window-handle-06"] }
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_TaskScheduler",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+tray-icon = "0.24.2"
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = "0.1"

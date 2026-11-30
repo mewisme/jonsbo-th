@@ -9,33 +9,34 @@ cargo test --workspace
 cargo build --workspace --release
 ```
 
-CI runs exactly these, plus `cargo audit`.
+CI runs exactly these, plus `cargo audit`. The minimum supported Rust version is 1.95 (Slint requires it).
 
-- `cargo test` includes an end-to-end pipe test that spawns `jonsbo-th-service run --mock-temp 55 --dry-run` with `JONSBO_TH_DATA` pointing at a temp dir. It needs no hardware but fails if a real service instance already holds the pipe (stop it, or `-- --skip status_and_config_over_the_pipe`).
-- The service crate must never depend on Slint: `cargo tree -p jonsbo-th-service | findstr /i slint` prints nothing.
+- Tests are hardware-free and take no machine-wide lock, so they run fine next to an installed copy of the app.
+- The engine must never depend on Slint: `cargo tree -p jonsbo-th-engine | findstr /i slint` prints nothing.
 
 ## Hardware-free run
 
 ```powershell
-jonsbo-th-service run --mock-temp 55 --dry-run
-$env:JONSBO_TH_GUI_NO_ELEVATE = "1"; .\jonsbo-th-gui.exe
+$d = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
+New-Item -ItemType Directory $d | Out-Null
+cargo run -p jonsbo-th -- --dry-run --mock-temp 55 --data-dir $d
 ```
 
-`JONSBO_TH_GUI_NO_ELEVATE=1` skips the self-elevation prompt. Do not use a `requireAdministrator` manifest: it also applies to test executables and breaks `cargo test` with OS error 740.
+The dev mode needs no administrator rights, never opens HID or PawnIO and keeps config, log and theme in the given folder (see the [CLI reference](cli.md#development-mode)). Do not use a `requireAdministrator` manifest: it also applies to test executables and breaks `cargo test` with OS error 740.
 
 ## Layout
 
 ```
 crates/
-  jonsbo-th-core/      protocol, config, IPC types/client, smoothing
-  jonsbo-th-service/   service, CLI, engine, sensor, device
-  jonsbo-th-gui/       Slint GUI
+  jonsbo-th-core/      protocol, config, source kinds, smoothing
+  jonsbo-th-engine/    HID device, engine, sensor backends, dry-run factories
+  jonsbo-th/           jonsbo-th.exe: Slint window, tray, display thread, CLI, sign-in task
 installer/             Inno Setup script, licenses, third-party notices
 assets/                logo, PawnIO module blob
 docs/                  this documentation
 ```
 
-Adding a CPU vendor: implement `TemperatureProvider` in `sensor/`; nothing else changes (AMD would use PawnIO's AMDFamily17 module).
+Adding a CPU vendor: implement a `Source` in `jonsbo-th-engine/src/source/` and add it to `factory::source_factory`; nothing else changes (AMD would use PawnIO's AMDFamily17 module).
 
 ## Installer
 
@@ -45,6 +46,7 @@ ISCC /DAppVersion=<version> installer\jonsbo_th.iss    # output in dist\
 ```
 
 - Inno Setup 6 or 7.
+- The installer is fixed to `C:\Program Files\JonsboTH` and ships only `jonsbo-th.exe`.
 - `installer\license.txt` is the agreement shown by the installer; keep it in sync with [Licensing](licenses.md).
 - After a dependency change regenerate the Rust-crate notices:
 

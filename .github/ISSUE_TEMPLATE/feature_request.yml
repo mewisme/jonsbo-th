@@ -16,5 +16,5 @@ body:
     id: hardware
     attributes:
       label: Hardware (for compatibility reports)
-      description: Display model, CPU, and the output of `jonsbo-th-service probe`.
+      description: Display model, CPU, and the output of `jonsbo-th probe`.
       render: text

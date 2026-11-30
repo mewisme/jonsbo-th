@@ -9,8 +9,8 @@
 |---|---|
 | [Install](install.md) | Requirements, installer, portable zip, upgrade, uninstall |
 | [Usage](usage.md) | Settings window, tray icon, status messages |
-| [Configuration](configuration.md) | `config.toml`, logs, environment variables |
-| [CLI reference](cli.md) | `jonsbo-th-service` commands |
+| [Configuration](configuration.md) | `config.toml`, logs, files |
+| [CLI reference](cli.md) | `jonsbo-th.exe` commands and switches |
 | [Troubleshooting](troubleshooting.md) | Symptoms and fixes |
 
 ## Under the hood
@@ -19,7 +19,7 @@
 |---|---|
 | [Architecture](architecture.md) | Crates, threads, display sources |
 | [Protocol](protocol.md) | TH-series HID report format |
-| [Security](security.md) | Privilege model and access control |
+| [Security](security.md) | Privilege model, trust checks, sign-in task |
 | [Performance](performance.md) | Measured CPU and memory |
 | [Hardware validation](hardware-validation.md) | What was tested on real hardware |
 

@@ -1,8 +1,8 @@
 //! What the display can show: the kinds of input, their unit and how a GUI should present them.
 //!
 //! A *source* produces one number per sample. Adding a source means a new [`SourceKind`]
-//! variant here, an implementation of the service's `Source` trait, and a match arm in the
-//! service's source factory; the engine, config, IPC and GUI are generic over the kind.
+//! variant here, an implementation of the engine's `Source` trait, and a match arm in the
+//! engine's source factory; the engine, config and window are generic over the kind.
 
 use serde::{Deserialize, Serialize};
 
@@ -101,10 +101,14 @@ mod tests {
 
     #[test]
     fn ids_match_the_serialized_names() {
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct W {
+            source: SourceKind,
+        }
         for k in SourceKind::ALL {
-            let json = serde_json::to_string(&k).unwrap();
-            assert_eq!(json, format!("\"{}\"", k.id()));
-            assert_eq!(serde_json::from_str::<SourceKind>(&json).unwrap(), k);
+            let text = toml::to_string(&W { source: k }).unwrap();
+            assert_eq!(text, format!("source = \"{}\"\n", k.id()));
+            assert_eq!(toml::from_str::<W>(&text).unwrap().source, k);
         }
     }
 

@@ -2,14 +2,14 @@
 .SYNOPSIS
   Samples CPU and private memory of a running process and prints a summary.
 .EXAMPLE
-  # service (installed and running), 30 minutes idle:
-  .\scripts\measure.ps1 -Name jonsbo-th-service -DurationSec 1800
+  # app running hidden in the tray, 30 minutes idle:
+  .\scripts\measure.ps1 -Name jonsbo-th -DurationSec 1800
 .EXAMPLE
-  # GUI open on the Device tab:
-  .\scripts\measure.ps1 -Name jonsbo-th-gui -DurationSec 300
+  # window open on the Details page:
+  .\scripts\measure.ps1 -Name jonsbo-th -DurationSec 300
 #>
 param(
-  [string]$Name = "jonsbo-th-service",
+  [string]$Name = "jonsbo-th",
   [int]$DurationSec = 60,
   [int]$IntervalSec = 5,
   [string]$Csv = ""

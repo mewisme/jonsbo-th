@@ -26,21 +26,21 @@ Shows your Intel CPU temperature on the Jonsbo TH-240 / TH-360 AIO display.
 
 ## Why
 
-The official app is heavy for what it does. Jonsbo TH is a single small Windows Service that reads the CPU package temperature and pushes it to the display, plus an optional settings window.
+The official app is heavy for what it does. Jonsbo TH is one small tray app that reads the CPU package temperature and pushes it to the display. A settings window opens from the tray when you want it.
 
 | | |
 |---|---|
-| **Light** | About 1.5 MB private memory and ~0 % CPU for the service ([measurements](docs/performance.md)). |
+| **Light** | One process. An earlier two-process build measured about 1.5 MB private memory and ~0 % CPU for its engine; the one-process app is not measured yet ([measurements](docs/performance.md)). |
 | **Honest** | Real sensor values only. No fresh sample means no frame is sent; nothing is invented. |
 | **Safe** | Read-only HID validation before any write, one 64-byte report type, no firmware commands ([security](docs/security.md)). |
-| **Hands-off** | Runs as a Windows service that starts automatically; the GUI is not needed to keep the display updated. |
-| **Native** | Rust, no async runtime, no Electron. The GUI is optional and never linked into the service. |
+| **Hands-off** | A sign-in task starts it hidden in the tray; closing the window keeps the display updating. Quit from the tray menu stops it. |
+| **Native** | Rust, no async runtime, no Electron, no service. The engine library never links the UI. |
 
 ## Features
 
 - **CPU Package temperature** read through the signed [PawnIO](https://pawnio.eu) driver (Intel `IntelMSR` module).
 - **CPU usage** as an alternative display source.
-- **Settings window** with status, a five-minute history ring, update interval, smoothing, service and sign-in startup, and light/dark/system theme.
+- **Settings window** with status, a five-minute history ring, update interval, smoothing, sign-in startup, and light/dark/system theme.
 - **Tray icon** showing the live number; closing the window keeps it running.
 - **Diagnostics** in one click: *Copy diagnostics* produces a plain-text report for bug reports.
 - **Installer** (all users) and a **portable zip**, both with SHA-256 checksums.
@@ -66,9 +66,9 @@ The official app is heavy for what it does. Jonsbo TH is a single small Windows 
    ```
 
 2. Download `jonsbo_th-<version>-setup.exe` from the [latest release](https://github.com/mewisme/jonsbo-th/releases/latest) and run it as Administrator.
-3. Open **Jonsbo TH Settings** from the Start menu. The status line should read **Working**.
+3. Open **Jonsbo TH Settings** from the Start menu (or tick *Open Jonsbo TH in the tray now*). The status line should read **Working**.
 
-The installer registers the `JonsboTH` service (automatic start, LocalSystem) and starts it. Prefer no installer? See [portable / from source](docs/install.md#portable-zip).
+The installer puts `jonsbo-th.exe` in `C:\Program Files\JonsboTH` and, by default, registers a sign-in task that opens it in the tray. Prefer no installer? See [portable / from source](docs/install.md#portable-zip).
 
 > [!NOTE]
 > PawnIO is a third-party signed driver. It is deliberately **not** bundled, installed silently, or removed by this project.
@@ -86,20 +86,20 @@ gh attestation verify .\jonsbo_th-<version>-setup.exe --repo mewisme/jonsbo-th
 
 ```mermaid
 flowchart LR
-    CPU[Intel CPU<br/>MSR 0x1A2 / 0x1B1] -->|PawnIO IntelMSR| SVC
-    subgraph SVC [jonsbo-th-service · LocalSystem]
+    CPU[Intel CPU<br/>MSR 0x1A2 / 0x1B1] -->|PawnIO IntelMSR| APP
+    subgraph APP [jonsbo-th.exe · one elevated process]
         direction TB
-        S[Source] --> E[Engine<br/>smoothing · 200 ms cadence]
+        UI[Slint window + tray] -.->|config changes| S
+        S[display thread<br/>source · engine<br/>smoothing · 200 ms cadence]
     end
-    E -->|64-byte HID report| D[(Jonsbo TH display<br/>USB 5131:2007)]
-    GUI[jonsbo-th-gui<br/>optional] <-->|named pipe<br/>JonsboTH| SVC
+    S -->|64-byte HID report| D[(Jonsbo TH display<br/>USB 5131:2007)]
 ```
 
 Details: [architecture](docs/architecture.md) · [HID protocol](docs/protocol.md).
 
 ## Status
 
-Jonsbo TH `0.1.x` is verified end to end on one setup (TH-360, i5-14600K, Windows 11): install, sensor, display, service restart and USB replug. Sleep/resume, long soak and TH-240 are still open. See the [hardware validation log](docs/hardware-validation.md) for exactly what was and was not tested.
+Jonsbo TH `0.1.x` was verified end to end on one setup (TH-360, i5-14600K, Windows 11) with the earlier two-process design; the one-process tray app has passed its unit tests but has not been re-run on hardware, installed over a real sign-in, or tested across sleep/resume yet. Long soak and TH-240 are also open. See the [hardware validation log](docs/hardware-validation.md) for exactly what was and was not tested.
 
 ## Documentation
 
@@ -107,10 +107,10 @@ Jonsbo TH `0.1.x` is verified end to end on one setup (TH-360, i5-14600K, Window
 |---|---|
 | [Install](docs/install.md) | Requirements, installer, portable zip, upgrade, uninstall |
 | [Usage](docs/usage.md) | Settings window, tray, status messages |
-| [Configuration](docs/configuration.md) | `config.toml`, logs, environment variables |
-| [CLI reference](docs/cli.md) | `jonsbo-th-service` commands |
+| [Configuration](docs/configuration.md) | `config.toml`, logs, files |
+| [CLI reference](docs/cli.md) | `jonsbo-th.exe` commands and switches |
 | [Troubleshooting](docs/troubleshooting.md) | Symptoms and fixes |
-| [Security](docs/security.md) | Privilege model, pipe and data-dir ACLs |
+| [Security](docs/security.md) | Privilege model, trust checks, sign-in task |
 | [Architecture](docs/architecture.md) | Crates, threads, sources |
 | [Protocol](docs/protocol.md) | TH-series HID report format |
 | [Performance](docs/performance.md) | Measured CPU and memory |

@@ -1,12 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/jonsbo-th-core", "crates/jonsbo-th-service", "crates/jonsbo-th-gui"]
+members = ["crates/jonsbo-th-core", "crates/jonsbo-th-engine", "crates/jonsbo-th"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-rust-version = "1.85"
+rust-version = "1.95"
 
 [profile.release]
 lto = true

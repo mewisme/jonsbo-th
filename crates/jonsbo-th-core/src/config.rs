@@ -8,7 +8,7 @@ use std::path::Path;
 pub const CONFIG_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub version: u32,
     pub sample_ms: u32,
@@ -45,7 +45,7 @@ impl std::fmt::Display for ConfigError {
             Self::Parse(m) => write!(f, "cannot parse config: {m}"),
             Self::UnsupportedVersion(v) => write!(
                 f,
-                "config version {v} is newer than supported ({CONFIG_VERSION})"
+                "config version {v} is not supported (expected {CONFIG_VERSION})"
             ),
             Self::Io(e) => write!(f, "config I/O error: {e}"),
         }
@@ -56,6 +56,9 @@ impl std::error::Error for ConfigError {}
 
 impl Config {
     pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.version != CONFIG_VERSION {
+            return Err(ConfigError::UnsupportedVersion(self.version));
+        }
         if !(500..=5000).contains(&self.sample_ms) {
             return Err(ConfigError::Invalid(format!(
                 "sample_ms {} outside 500..=5000",
@@ -71,11 +74,9 @@ impl Config {
         Ok(())
     }
 
-    /// Parses TOML, migrating by `version`, and validates.
+    /// Parses TOML (unknown keys and unsupported versions are errors) and validates.
     pub fn from_toml(text: &str) -> Result<Self, ConfigError> {
-        let raw: toml::Value =
-            toml::from_str(text).map_err(|e| ConfigError::Parse(e.to_string()))?;
-        let cfg = migrate(raw)?;
+        let cfg: Self = toml::from_str(text).map_err(|e| ConfigError::Parse(e.to_string()))?;
         cfg.validate()?;
         Ok(cfg)
     }
@@ -89,32 +90,21 @@ impl Config {
         }
     }
 
-    /// Writes `path.tmp`, flushes it to disk, then renames over `path`.
+    /// Writes a unique temporary file next to `path`, flushes it to disk, then renames it over
+    /// `path`. A failure leaves the previous file untouched and removes the temporary one.
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
         use std::io::Write;
         self.validate()?;
         let text = toml::to_string_pretty(self).map_err(|e| ConfigError::Parse(e.to_string()))?;
-        let tmp = path.with_extension("toml.tmp");
-        let mut f = std::fs::File::create(&tmp).map_err(ConfigError::Io)?;
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let mut f = tempfile::NamedTempFile::new_in(dir).map_err(ConfigError::Io)?;
         f.write_all(text.as_bytes()).map_err(ConfigError::Io)?;
-        f.sync_all().map_err(ConfigError::Io)?;
-        drop(f);
-        std::fs::rename(&tmp, path).map_err(ConfigError::Io)
-    }
-}
-
-/// Upgrades any known version to the current `Config`. Only v1 exists.
-fn migrate(raw: toml::Value) -> Result<Config, ConfigError> {
-    let version = raw
-        .get("version")
-        .and_then(toml::Value::as_integer)
-        .unwrap_or(1);
-    match u32::try_from(version) {
-        Ok(v) if v <= CONFIG_VERSION => raw
-            .try_into()
-            .map_err(|e: toml::de::Error| ConfigError::Parse(e.to_string())),
-        Ok(v) => Err(ConfigError::UnsupportedVersion(v)),
-        Err(_) => Err(ConfigError::Invalid(format!("version {version}"))),
+        f.as_file().sync_all().map_err(ConfigError::Io)?;
+        f.persist(path).map_err(|e| ConfigError::Io(e.error))?;
+        Ok(())
     }
 }
 
@@ -134,7 +124,11 @@ mod tests {
             ..c
         };
         c2.save(&p).unwrap();
-        assert!(!dir.path().join("config.toml.tmp").exists());
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            1,
+            "no temp file left"
+        );
         assert_eq!(Config::load(&p).unwrap(), c2);
     }
 
@@ -165,11 +159,33 @@ mod tests {
     }
 
     #[test]
-    fn newer_version_refused() {
+    fn unsupported_versions_and_unknown_keys_are_refused() {
+        for v in [0u32, 2] {
+            assert!(matches!(
+                Config::from_toml(&format!("version = {v}")),
+                Err(ConfigError::UnsupportedVersion(x)) if x == v
+            ));
+        }
         assert!(matches!(
-            Config::from_toml("version = 2"),
-            Err(ConfigError::UnsupportedVersion(2))
+            Config::from_toml("sample_msec = 1000"),
+            Err(ConfigError::Parse(_))
         ));
+        assert_eq!(Config::from_toml("").unwrap().version, CONFIG_VERSION);
+    }
+
+    #[test]
+    fn failed_save_keeps_the_old_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("config.toml");
+        Config::default().save(&p).unwrap();
+        let before = std::fs::read(&p).unwrap();
+        let bad = Config {
+            sample_ms: 1,
+            ..Config::default()
+        };
+        assert!(bad.save(&p).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), before);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

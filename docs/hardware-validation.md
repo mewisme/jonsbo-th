@@ -2,6 +2,9 @@
 
 Device under test: **Jonsbo TH-360 White**, USB `5131:2007`. Host: Intel Core i5-14600K, Windows 11.
 
+> [!IMPORTANT]
+> The rows below were measured on the earlier service-based design (two processes: a LocalSystem service plus a GUI). The current one-process tray app has not been re-run on hardware yet, so none of these results are claimed for it until the pending checks are repeated.
+
 > [!NOTE]
 > This is the evidence behind the "validated" claims in the README. Anything not listed as passed was **not** verified.
 
@@ -9,7 +12,7 @@ Device under test: **Jonsbo TH-360 White**, USB `5131:2007`. Host: Intel Core i5
 
 | Check | Result |
 |---|---|
-| Read-only HID discovery (`jonsbo-th-service probe`, non-elevated) | One interface: usage page `0xFF00`, usage `0x01`, product string `FBB`, profile matched. |
+| Read-only HID discovery (`probe` of the earlier build, non-elevated) | One interface: usage page `0xFF00`, usage `0x01`, product string `FBB`, profile matched. |
 | Report descriptor | 34 bytes, **no Report ID**, one 64-byte vendor output report (validated by `validate_descriptor`). |
 | PawnIO driver | `sc query PawnIO` reports RUNNING. |
 | Elevated sensor access | PawnIO opened, IntelMSR loaded, TjMax = 100 °C. Idle readings about 37-51 °C over 60 s. Plausible for an idle 14600K. |
@@ -33,7 +36,7 @@ An early `probe --write-test` ran while the service was also writing, so its 42/
 | Check | Status |
 |---|---|
 | Sensor vs HWiNFO "CPU Package" (idle and load) | pending |
-| Clean `probe --write-test` with the service stopped: display shows 42, 0, 99, 99 | pending |
+| Clean `probe --write-test` with the app quit: display shows 42, 0, 99, 99 | pending |
 | Display behaviour 10 s and 60 s after writes stop | pending |
 | 250 ms cadence stability | pending |
 | Reboot without login | pending |
@@ -43,4 +46,4 @@ An early `probe --write-test` ran while the service was also writing, so its 42/
 
 ## Reproduce
 
-Close the official app, stop the service (`jonsbo-th-service stop`) and run `jonsbo-th-service probe --write-test`. See the [CLI reference](cli.md).
+Close the official app, **Quit** the Jonsbo TH tray app (the write test takes the same machine-wide lock and refuses while it runs), then run `jonsbo-th.exe probe --write-test` from an elevated terminal. See the [CLI reference](cli.md).
