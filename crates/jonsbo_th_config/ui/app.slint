@@ -1,4 +1,4 @@
-import { TabWidget, Button, SpinBox, ComboBox, Switch, Palette, ScrollView } from "std-widgets.slint";
+import { TabWidget, Button, SpinBox, ComboBox, Switch, CheckBox, Palette, ScrollView } from "std-widgets.slint";
 
 component Field inherits HorizontalLayout {
     in property <string> label;
@@ -49,6 +49,12 @@ export component AppWindow inherits Window {
     in-out property <int> smoothing-index: 0;
     in-out property <int> theme-index: 0;
     in-out property <bool> autostart: false;
+    in property <bool> driver-missing: false;
+    in property <string> driver-command: "winget install namazso.PawnIO";
+    in property <string> copy-status;
+    in-out property <bool> license-accepted: false;
+    in-out property <bool> setup-dismissed: false;
+    property <bool> show-setup: root.driver-missing && !root.setup-dismissed;
 
     callback apply();
     callback autostart-toggled(bool);
@@ -56,6 +62,8 @@ export component AppWindow inherits Window {
     callback restart-service();
     callback start-service();
     callback open-logs();
+    callback copy-driver-command();
+    callback open-driver-site();
 
     changed theme-index => {
         Palette.color-scheme = root.theme-index == 1 ? ColorScheme.light : root.theme-index == 2 ? ColorScheme.dark : ColorScheme.unknown;
@@ -259,6 +267,101 @@ export component AppWindow inherits Window {
                         color: Palette.foreground;
                         opacity: 0.6;
                     }
+                }
+            }
+        }
+    }
+
+    // First-run page shown while the PawnIO driver is not installed. Closes by itself
+    // once the driver appears.
+    if root.show-setup: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Palette.background;
+        accessible-role: groupbox;
+        accessible-label: "PawnIO driver setup";
+        VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+            alignment: start;
+            Text {
+                text: "PawnIO driver required";
+                font-size: 22px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+            Text {
+                text: "Jonsbo TH reads the CPU temperature through the signed third-party PawnIO driver. It is not bundled with this app. Install it with either option below; this page closes automatically once the driver is detected.";
+                color: Palette.foreground;
+                opacity: 0.8;
+                wrap: word-wrap;
+            }
+            CheckBox {
+                text: "I have read the PawnIO license and terms at pawnio.eu and accept installing this driver.";
+                checked <=> root.license-accepted;
+                accessible-label: "Accept the PawnIO license";
+            }
+            Text {
+                text: "Option 1: winget";
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+            Rectangle {
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 4px;
+                background: Palette.alternate-background;
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 12px;
+                    Text {
+                        text: root.driver-command;
+                        font-family: "Consolas";
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Copy command";
+                        primary: true;
+                        enabled: root.license-accepted;
+                        accessible-label: "Copy the winget install command";
+                        clicked => { root.copy-driver-command(); }
+                    }
+                }
+            }
+            Text {
+                text: "Paste it into a terminal (Windows Terminal or PowerShell).";
+                color: Palette.foreground;
+                opacity: 0.7;
+            }
+            Text {
+                text: "Option 2: download";
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Button {
+                    text: "Open pawnio.eu";
+                    enabled: root.license-accepted;
+                    accessible-label: "Open the PawnIO download page";
+                    clicked => { root.open-driver-site(); }
+                }
+                Text {
+                    text: root.copy-status;
+                    color: Palette.foreground;
+                    opacity: 0.8;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                Button {
+                    text: "Continue without driver";
+                    accessible-label: "Skip driver setup for now";
+                    clicked => { root.setup-dismissed = true; }
                 }
             }
         }

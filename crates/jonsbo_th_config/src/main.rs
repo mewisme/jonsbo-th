@@ -3,6 +3,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod driver;
 mod view;
 
 use jonsbo_th_core::config::{Config, Theme};
@@ -165,7 +166,9 @@ fn spawn_worker(
                         if !ok {
                             config_loaded.store(false, Ordering::Relaxed);
                         }
+                        let driver_missing = !driver::pawnio_installed();
                         let _ = ui.upgrade_in_event_loop(move |ui| {
+                            ui.set_driver_missing(driver_missing);
                             apply_view(&ui, &view);
                             if let Some(c) = cfg {
                                 apply_config(&ui, &c);
@@ -239,6 +242,19 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     ui.on_start_service(move || report(run_elevated("start")));
     ui.on_open_logs(open_logs);
+    ui.on_copy_driver_command({
+        let w = ui.as_weak();
+        move || {
+            if let Some(ui) = w.upgrade() {
+                let msg = match driver::copy_to_clipboard(driver::WINGET_COMMAND) {
+                    Ok(()) => "Copied.".to_owned(),
+                    Err(e) => e,
+                };
+                ui.set_copy_status(msg.into());
+            }
+        }
+    });
+    ui.on_open_driver_site(|| driver::open_url(driver::SITE_URL));
 
     let timer = Timer::default();
     let poll = move || {
