@@ -12,6 +12,7 @@ pub enum Action {
     Open,
     Reconnect,
     ToggleAutostart,
+    ToggleSignIn,
     OpenLogs,
     Quit,
 }
@@ -28,6 +29,7 @@ pub struct Shown {
     pub status_line: String,
     pub reachable: bool,
     pub autostart: bool,
+    pub sign_in: bool,
 }
 
 /// 3x5 digit bitmaps, one row per `u8` (bit 2 = left column).
@@ -146,6 +148,7 @@ pub struct Tray {
     status: MenuItem,
     reconnect: MenuItem,
     autostart: CheckMenuItem,
+    sign_in: CheckMenuItem,
     logs: MenuItem,
     quit: MenuItem,
     last: Option<Shown>,
@@ -157,7 +160,8 @@ impl Tray {
         let open = MenuItem::new("Open Jonsbo TH", true, None);
         let status = MenuItem::new("Connecting...", false, None);
         let reconnect = MenuItem::new("Reconnect display", true, None);
-        let autostart = CheckMenuItem::new("Start with Windows", true, false, None);
+        let autostart = CheckMenuItem::new("Service starts with Windows", true, false, None);
+        let sign_in = CheckMenuItem::new("Open this app at sign-in", true, false, None);
         let logs = MenuItem::new("Open log folder", true, None);
         let quit = MenuItem::new("Quit", true, None);
         let menu = Menu::new();
@@ -167,6 +171,7 @@ impl Tray {
             &PredefinedMenuItem::separator(),
             &reconnect,
             &autostart,
+            &sign_in,
             &logs,
             &PredefinedMenuItem::separator(),
             &quit,
@@ -185,6 +190,7 @@ impl Tray {
             status,
             reconnect,
             autostart,
+            sign_in,
             logs,
             quit,
             last: None,
@@ -211,6 +217,7 @@ impl Tray {
         self.reconnect.set_enabled(shown.reachable);
         self.autostart.set_enabled(shown.reachable);
         self.autostart.set_checked(shown.autostart);
+        self.sign_in.set_checked(shown.sign_in);
         self.last = Some(shown);
     }
 
@@ -225,6 +232,8 @@ impl Tray {
                 Action::Reconnect
             } else if id == self.autostart.id() {
                 Action::ToggleAutostart
+            } else if id == self.sign_in.id() {
+                Action::ToggleSignIn
             } else if id == self.logs.id() {
                 Action::OpenLogs
             } else if id == self.quit.id() {

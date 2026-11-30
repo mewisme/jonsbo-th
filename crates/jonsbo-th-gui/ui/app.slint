@@ -11,8 +11,8 @@ export component AppWindow inherits Window {
     icon: @image-url("../../../assets/logo/icon-256.png");
     min-width: 420px;
     max-width: 420px;
-    min-height: 620px;
-    preferred-height: 690px;
+    min-height: 670px;
+    preferred-height: 740px;
 
     property <int> theme: AppState.theme-index;
     property <bool> show-gauge: AppState.phase == "loading" || AppState.phase == "working" || AppState.phase == "waiting";
@@ -133,13 +133,21 @@ export component AppWindow inherits Window {
                     }
                 }
                 SettingRow {
-                    label: "Start with Windows";
+                    label: "Service starts with Windows";
                     enabled: AppState.reachable;
                     Switch {
                         checked <=> AppState.autostart;
                         enabled: AppState.reachable;
                         accessible-label: "Start the service automatically with Windows";
                         toggled => { AppState.autostart-toggled(self.checked); }
+                    }
+                }
+                SettingRow {
+                    label: "Open this app at sign-in";
+                    Switch {
+                        checked <=> AppState.open-at-signin;
+                        accessible-label: "Open this app minimized in the tray when you sign in";
+                        toggled => { AppState.open-at-signin-toggled(self.checked); }
                     }
                 }
                 SettingRow {

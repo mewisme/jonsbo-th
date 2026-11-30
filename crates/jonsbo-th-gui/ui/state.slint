@@ -50,12 +50,14 @@ export global AppState {
     in-out property <int> smoothing-index: 0;
     in-out property <int> theme-index: 0;
     in-out property <bool> autostart: false;
+    in-out property <bool> open-at-signin: false;
     in-out property <bool> details-open: false;
 
     callback refresh-changed(int);
     callback smoothing-changed(int);
     callback theme-changed(int);
     callback autostart-toggled(bool);
+    callback open-at-signin-toggled(bool);
     callback start-service();
     callback restart-service();
     callback reconnect();

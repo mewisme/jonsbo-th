@@ -9,6 +9,7 @@ mod driver;
 mod instance;
 mod refresh;
 mod settings;
+mod signin;
 mod tray;
 mod view;
 
@@ -86,7 +87,8 @@ fn apply_view(
     ui: &AppWindow,
     v: &StatusView,
     spark: Option<&chart::Sparkline>,
-    keep_autostart: bool,
+    hold_toggles: bool,
+    open_at_signin: bool,
 ) {
     let s = ui.global::<AppState>();
     s.set_phase(v.phase.id().into());
@@ -114,8 +116,10 @@ fn apply_view(
     s.set_device_path(v.device_path.as_str().into());
     s.set_last_error(v.last_error.as_str().into());
     s.set_diagnostics(v.diagnostics.as_str().into());
-    if !keep_autostart {
+    // Right after the user flips a switch the system still reports the old state.
+    if !hold_toggles {
         s.set_autostart(v.autostart);
+        s.set_open_at_signin(open_at_signin);
     }
 }
 
@@ -198,6 +202,7 @@ fn spawn_worker(
             let mut config: Option<Config> = None;
             let mut history = chart::History::default();
             let mut polls = 0u32;
+            let mut at_signin = false;
             let mut history_kind = jonsbo_th_core::source::SourceKind::default();
             for job in rx {
                 match job {
@@ -232,8 +237,12 @@ fn spawn_worker(
                         }
                         let spark = history.sparkline(view.unit);
                         let hold = autostart_hold_until.load(Ordering::Relaxed) > now_ms();
+                        // Asking the Task Scheduler starts a process, so not every second.
+                        if polls % CONFIG_REFRESH_POLLS == 1 {
+                            at_signin = signin::is_enabled();
+                        }
                         let _ = ui.upgrade_in_event_loop(move |ui| {
-                            apply_view(&ui, &view, spark.as_ref(), hold);
+                            apply_view(&ui, &view, spark.as_ref(), hold, at_signin);
                             if let Some((smoothing, sample_ms)) = synced {
                                 let s = ui.global::<AppState>();
                                 s.set_smoothing_index(smoothing_index(smoothing));
@@ -289,12 +298,16 @@ fn spawn_worker(
 /// launch re-runs this executable through UAC and exits; declining UAC just exits.
 /// (Done at run time instead of a manifest so test executables stay runnable unelevated;
 /// `JONSBO_TH_GUI_NO_ELEVATE` skips it for development.)
-fn ensure_elevated() -> bool {
+fn ensure_elevated(minimized: bool) -> bool {
     // SAFETY: no arguments or pointers.
     if std::env::var_os("JONSBO_TH_GUI_NO_ELEVATE").is_some()
         || unsafe { IsUserAnAdmin() }.as_bool()
     {
         return true;
+    }
+    // The sign-in task never asks for a password: a limited account just gets no tray icon.
+    if minimized {
+        return false;
     }
     if let Ok(exe) = std::env::current_exe() {
         // SAFETY: all string arguments are valid wide strings that outlive the call.
@@ -312,8 +325,28 @@ fn ensure_elevated() -> bool {
     false
 }
 
+/// `--autostart on|off` registers or removes the sign-in task and exits (used by the
+/// installer, which runs elevated). `None` for a normal start.
+fn run_cli(args: &[String]) -> Option<i32> {
+    let i = args.iter().position(|a| a == "--autostart")?;
+    let result = match args.get(i + 1).map(String::as_str) {
+        Some("on") => signin::set_enabled(true),
+        Some("off") => signin::set_enabled(false),
+        _ => Err("usage: jonsbo-th-gui --autostart on|off".to_owned()),
+    };
+    Some(match result {
+        Ok(()) => 0,
+        Err(_) => 1,
+    })
+}
+
 fn main() -> Result<(), slint::PlatformError> {
-    if !ensure_elevated() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = run_cli(&args) {
+        std::process::exit(code);
+    }
+    let minimized = args.iter().any(|a| a == signin::MINIMIZED_ARG);
+    if !ensure_elevated(minimized) {
         return Ok(());
     }
     let instance = match instance::acquire() {
@@ -373,6 +406,28 @@ fn main() -> Result<(), slint::PlatformError> {
     state.on_autostart_toggled({
         let set_autostart = set_autostart.clone();
         move |on| set_autostart(on)
+    });
+    // Shared by the Settings switch and the tray menu. Registering a task takes a moment, so
+    // it runs off the UI thread.
+    let set_signin: Rc<dyn Fn(bool)> = Rc::new({
+        let (w, hold) = (ui.as_weak(), hold.clone());
+        move |on| {
+            hold.store(
+                now_ms() + AUTOSTART_HOLD.as_millis() as u64,
+                Ordering::Relaxed,
+            );
+            let (w, hold) = (w.clone(), hold.clone());
+            std::thread::spawn(move || {
+                if let Err(e) = signin::set_enabled(on) {
+                    hold.store(0, Ordering::Relaxed);
+                    let _ = w.clone().upgrade_in_event_loop(move |_| notify(&w, e));
+                }
+            });
+        }
+    });
+    state.on_open_at_signin_toggled({
+        let set_signin = set_signin.clone();
+        move |on| set_signin(on)
     });
     state.on_start_service({
         let w = ui.as_weak();
@@ -459,6 +514,12 @@ fn main() -> Result<(), slint::PlatformError> {
                         s.set_autostart(on);
                         set_autostart(on);
                     }
+                    tray::Action::ToggleSignIn => {
+                        let s = ui.global::<AppState>();
+                        let on = !s.get_open_at_signin();
+                        s.set_open_at_signin(on);
+                        set_signin(on);
+                    }
                     tray::Action::OpenLogs => open_logs(),
                     tray::Action::Quit => {
                         let _ = slint::quit_event_loop();
@@ -480,7 +541,10 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     poll();
     timer.start(TimerMode::Repeated, Duration::from_secs(1), poll);
-    ui.show()?;
+    // Started by the sign-in task: stay in the tray (unless there is no tray to find us in).
+    if !(minimized && tray.borrow().is_some()) {
+        ui.show()?;
+    }
     let result = slint::run_event_loop_until_quit();
     // Remove the icon now so no ghost icon is left in the notification area.
     tray.borrow_mut().take();
@@ -512,5 +576,6 @@ fn tray_shown(ui: &AppWindow) -> tray::Shown {
         status_line: if value.is_some() { reading } else { pill },
         reachable: s.get_reachable(),
         autostart: s.get_autostart(),
+        sign_in: s.get_open_at_signin(),
     }
 }
