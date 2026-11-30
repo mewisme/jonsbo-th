@@ -250,7 +250,7 @@ pub fn autostart(arg: Option<&str>) -> i32 {
         Some("on") => ("autostart on", SERVICE_AUTO_START),
         Some("off") => ("autostart off", SERVICE_DEMAND_START),
         _ => {
-            eprintln!("usage: jonsbo_th autostart on|off");
+            eprintln!("usage: jonsbo-th-service autostart on|off");
             return 2;
         }
     };

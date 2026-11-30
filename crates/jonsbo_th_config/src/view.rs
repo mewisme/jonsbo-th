@@ -103,7 +103,7 @@ pub fn from_error(e: &IpcError) -> StatusView {
     let (banner, hint) = match e {
         IpcError::Unavailable => (
             "Service not running".to_string(),
-            "Start it below (administrator approval required). If it is not installed, run 'jonsbo_th install' in an elevated terminal.".to_string(),
+            "Start it below (administrator approval required). If it is not installed, run 'jonsbo-th-service install' in an elevated terminal.".to_string(),
         ),
         IpcError::Busy => ("Service busy".into(), "Another client is connected; retrying.".into()),
         IpcError::Remote { code, message } if code == "version" => (

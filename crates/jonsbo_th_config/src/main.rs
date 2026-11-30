@@ -84,11 +84,11 @@ fn config_from_ui(ui: &AppWindow) -> Config {
     }
 }
 
-/// Runs `jonsbo_th.exe <args>` elevated through UAC. Does not wait.
+/// Runs `jonsbo-th-service.exe <args>` elevated through UAC. Does not wait.
 fn run_elevated(args: &str) -> Result<(), String> {
     let exe = std::env::current_exe()
         .map_err(|e| e.to_string())?
-        .with_file_name("jonsbo_th.exe");
+        .with_file_name("jonsbo-th-service.exe");
     if !exe.exists() {
         return Err(format!("{} not found next to this app", exe.display()));
     }

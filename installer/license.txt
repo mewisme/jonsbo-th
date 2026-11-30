@@ -14,8 +14,8 @@ Intel CPU Package temperature and shows it on a Jonsbo TH-240 / TH-360 AIO displ
 at the same time as it.
 
 The installer places these files in the installation folder:
-  - jonsbo_th.exe          background service and command-line tool
-  - jonsbo_th_config.exe   optional configuration GUI (Slint)
+  - jonsbo-th-service.exe          background service and command-line tool
+  - jonsbo-th-gui.exe   optional configuration GUI (Slint)
   - README.md, license texts and third-party notices
 
 The installer then registers and starts the Windows service "JonsboTH" (automatic start,
@@ -273,17 +273,17 @@ Apache License
 Third-party components keep their own licenses; the license in section 2 does not replace
 them. Full texts are installed next to the program.
 
-3.1 IntelMSR module (embedded in jonsbo_th.exe)
+3.1 IntelMSR module (embedded in jonsbo-th-service.exe)
     A PawnIO module (data blob loaded by the signed PawnIO driver; not a driver).
     Project:  PawnIO.Modules, https://github.com/namazso/PawnIO.Modules
     Release:  0.2.12, file IntelMSR.bin, source IntelMSR.p in that repository
     License:  GNU Lesser General Public License v2.1
               (installed as LICENSE-IntelMSR-LGPL-2.1)
     The module is a separate file embedded as data. You may obtain its source from the
-    project above and use a modified module with a rebuilt jonsbo_th.exe from this
+    project above and use a modified module with a rebuilt jonsbo-th-service.exe from this
     project's source code.
 
-3.2 Slint GUI toolkit (jonsbo_th_config.exe)
+3.2 Slint GUI toolkit (jonsbo-th-gui.exe)
     Used under the Slint Royalty-free Desktop license, which requires the attribution
     "Made with Slint" (shown in the Diagnostics tab). See
     https://slint.dev/terms-and-conditions. Installed as

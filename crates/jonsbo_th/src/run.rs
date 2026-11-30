@@ -135,7 +135,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     logger::init(true);
     if !acquire_instance_mutex() {
-        eprintln!("error: another jonsbo_th instance is running");
+        eprintln!("error: another jonsbo-th-service instance is running");
         return 1;
     }
     let (tx, rx) = sync_channel(16);

@@ -14,9 +14,9 @@ mod writetest;
 use hidapi::HidApi;
 use jonsbo_th_core::protocol::validate_descriptor;
 
-const USAGE: &str = "jonsbo_th - Jonsbo TH CPU temperature service
+const USAGE: &str = "jonsbo-th-service - Jonsbo TH CPU temperature service
 
-usage: jonsbo_th <verb>
+usage: jonsbo-th-service <verb>
   run [--mock-temp C] [--dry-run]
             run in the foreground (Ctrl+C stops); --dry-run prints frames
   install | uninstall | start | stop | restart   manage the Windows service (elevated)

@@ -23,13 +23,13 @@ OutputBaseFilename=jonsbo_th-{#AppVersion}-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\jonsbo_th_config.exe
+UninstallDisplayIcon={app}\jonsbo-th-gui.exe
 SetupIconFile=..\assets\logo\icon.ico
 LicenseFile=license.txt
 
 [Files]
-Source: "{#BinDir}\jonsbo_th.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#BinDir}\jonsbo_th_config.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinDir}\jonsbo-th-service.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinDir}\jonsbo-th-gui.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
@@ -39,15 +39,15 @@ Source: "LICENSE-Slint-Royalty-free-2.0.md"; DestDir: "{app}"; Flags: ignorevers
 Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{commonprograms}\Jonsbo TH\Jonsbo TH Settings"; Filename: "{app}\jonsbo_th_config.exe"; Check: ShortcutsForAllUsers
-Name: "{userprograms}\Jonsbo TH\Jonsbo TH Settings"; Filename: "{app}\jonsbo_th_config.exe"; Check: not ShortcutsForAllUsers
+Name: "{commonprograms}\Jonsbo TH\Jonsbo TH Settings"; Filename: "{app}\jonsbo-th-gui.exe"; Check: ShortcutsForAllUsers
+Name: "{userprograms}\Jonsbo TH\Jonsbo TH Settings"; Filename: "{app}\jonsbo-th-gui.exe"; Check: not ShortcutsForAllUsers
 
 [Run]
-Filename: "{app}\jonsbo_th.exe"; Parameters: "install"; Flags: runhidden waituntilterminated; StatusMsg: "Registering service..."
-Filename: "{app}\jonsbo_th.exe"; Parameters: "start"; Flags: runhidden waituntilterminated; StatusMsg: "Starting service..."
+Filename: "{app}\jonsbo-th-service.exe"; Parameters: "install"; Flags: runhidden waituntilterminated; StatusMsg: "Registering service..."
+Filename: "{app}\jonsbo-th-service.exe"; Parameters: "start"; Flags: runhidden waituntilterminated; StatusMsg: "Starting service..."
 
 [UninstallRun]
-Filename: "{app}\jonsbo_th.exe"; Parameters: "uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
+Filename: "{app}\jonsbo-th-service.exe"; Parameters: "uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
 
 [Code]
 var

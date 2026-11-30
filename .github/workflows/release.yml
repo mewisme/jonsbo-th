@@ -17,7 +17,7 @@ jobs:
         run: |
           $v = "${{ github.ref_name }}".TrimStart("v")
           New-Item -ItemType Directory -Force dist/portable | Out-Null
-          Copy-Item target/release/jonsbo_th.exe, target/release/jonsbo_th_config.exe, README.md, LICENSE, LICENSE-MIT, LICENSE-APACHE dist/portable
+          Copy-Item target/release/jonsbo-th-service.exe, target/release/jonsbo-th-gui.exe, README.md, LICENSE, LICENSE-MIT, LICENSE-APACHE dist/portable
           Compress-Archive -Path dist/portable/* -DestinationPath "dist/jonsbo_th-$v-portable.zip"
       - name: Installer
         shell: pwsh

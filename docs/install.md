@@ -13,9 +13,9 @@ Run `jonsbo_th-<version>-setup.exe` as Administrator. It installs both executabl
 ```powershell
 cargo build --release
 # elevated terminal:
-target\release\jonsbo_th.exe install
-target\release\jonsbo_th.exe start
-target\release\jonsbo_th_config.exe     # optional GUI
+target\release\jonsbo-th-service.exe install
+target\release\jonsbo-th-service.exe start
+target\release\jonsbo-th-gui.exe     # optional GUI
 ```
 
 ## CLI

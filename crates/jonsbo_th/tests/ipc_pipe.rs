@@ -39,7 +39,7 @@ fn status_and_config_over_the_pipe() {
     );
     let dir = tempfile::tempdir().unwrap();
     let _p = Proc(
-        Command::new(env!("CARGO_BIN_EXE_jonsbo_th"))
+        Command::new(env!("CARGO_BIN_EXE_jonsbo-th-service"))
             .args(["run", "--mock-temp", "55", "--dry-run"])
             .env("JONSBO_TH_DATA", dir.path())
             .stdout(Stdio::null())

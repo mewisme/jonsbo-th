@@ -3,13 +3,13 @@
   Samples CPU and private memory of a running process and prints a summary.
 .EXAMPLE
   # service (installed and running), 30 minutes idle:
-  .\scripts\measure.ps1 -Name jonsbo_th -DurationSec 1800
+  .\scripts\measure.ps1 -Name jonsbo-th-service -DurationSec 1800
 .EXAMPLE
   # GUI open on the Device tab:
-  .\scripts\measure.ps1 -Name jonsbo_th_config -DurationSec 300
+  .\scripts\measure.ps1 -Name jonsbo-th-gui -DurationSec 300
 #>
 param(
-  [string]$Name = "jonsbo_th",
+  [string]$Name = "jonsbo-th-service",
   [int]$DurationSec = 60,
   [int]$IntervalSec = 5,
   [string]$Csv = ""

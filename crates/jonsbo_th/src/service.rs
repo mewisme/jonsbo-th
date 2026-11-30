@@ -261,7 +261,7 @@ pub fn run_headless(
     }
 }
 
-/// Entry for `jonsbo_th.exe service` (launched by the SCM).
+/// Entry for `jonsbo-th-service.exe service` (launched by the SCM).
 pub fn dispatch() -> i32 {
     match service_dispatcher::start(SERVICE_NAME, ffi_service_main) {
         Ok(()) => 0,
@@ -335,7 +335,7 @@ fn run_service() -> windows_service::Result<()> {
     ))?;
 
     if !run::acquire_instance_mutex() {
-        log::error!("another jonsbo_th instance is running");
+        log::error!("another jonsbo-th-service instance is running");
         handle.set_service_status(status(
             ServiceState::Stopped,
             ServiceControlAccept::empty(),
